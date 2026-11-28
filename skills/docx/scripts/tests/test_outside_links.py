@@ -228,7 +228,24 @@ class TestRenderPathsDoNotLoadOutsideLinks(unittest.TestCase):
         pdf = convert_to(self.src, self.tmp / "out-soffice", "pdf", timeout=180)
         self.assertEqual(pdf.name, "linked.pdf")
         self.assertEqual(self._images(pdf), [])
-        self.assertIn(b"example.com/wi-037", pdf.read_bytes(), "hyperlink lost")
+
+    def test_cut_keeps_the_hyperlinks_libreoffice_exports(self) -> None:
+        """Differential: LibreOffice 26.2 writes the hyperlink into the PDF,
+        the 7.3 build on CI (ubuntu-22.04 apt) writes no link annotation for
+        this minimal document at all. So the cut copy must carry a link
+        exactly when the uncut document does."""
+        from unittest import mock
+
+        import _soffice
+        url = b"example.com/wi-037"
+        only_link = _docx(self.tmp / "only-link.docx", _rels(
+            _rel("rId5", IMAGE, "media/missing.png", mode=None),
+            _rel("rId7", HYPERLINK, "https://example.com/wi-037"),
+        ))
+        with mock.patch.object(_soffice, "draws", return_value=False):
+            baseline = _soffice.convert_to(only_link, self.tmp / "out-uncut", "pdf", timeout=180)
+        cut = _soffice.convert_to(self.src, self.tmp / "out-cut", "pdf", timeout=180)
+        self.assertEqual(url in cut.read_bytes(), url in baseline.read_bytes(), "hyperlink lost")
 
     def test_preview_path(self) -> None:
         import preview

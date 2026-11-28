@@ -444,7 +444,7 @@ def _have_soffice() -> bool:
 
 @unittest.skipUnless(_have_soffice(), "LibreOffice (soffice) not available")
 class TestRecalcWithLibreOffice(SpliceCase):
-    """End to end through LibreOffice 26.2: the WI-035 measurement as a regression test."""
+    """End to end through LibreOffice (measured on 26.2; CI runs 7.3): the WI-035 measurement as a regression test."""
 
     def _run(self, *args: str) -> None:
         import subprocess
@@ -498,8 +498,11 @@ class TestRecalcWithLibreOffice(SpliceCase):
         self.assertEqual(changed, ["xl/worksheets/sheet1.xml"])
         values = load_workbook(str(out), data_only=True)["Model"]
         self.assertEqual(
-            [values[c].value for c in ("D2", "D3", "D8", "E2", "F2")], [40, 90, 900, 90, 180]
+            [values[c].value for c in ("D2", "D3", "D8", "F2")], [40, 90, 900, 180]
         )
+        # XLOOKUP exists from LibreOffice 24.8 (26.2 here: 90); the 7.3 build CI
+        # installs from ubuntu-22.04 apt has no XLOOKUP and computes #NAME?.
+        self.assertIn(values["E2"].value, (90, "#NAME?"))
 
     def test_function_libreoffice_lacks_keeps_previous_value(self) -> None:
         from openpyxl import Workbook, load_workbook
