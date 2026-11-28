@@ -1,5 +1,9 @@
 # Python MCP Server Implementation Guide
 
+> **This guide covers v1 of the Python SDK (`mcp<2`, `FastMCP` from `mcp.server.fastmcp`).** Use it only for projects that already depend on v1; pin them `mcp>=1.28,<2` so an unpinned install does not jump to 2.x. v1 is in maintenance (critical and security fixes). For new servers, use the [v2 guide](./python_mcp_server_v2.md).
+
+> Derived from `skills/mcp-builder/reference/python_mcp_server.md` in [anthropics/skills](https://github.com/anthropics/skills) (Apache-2.0) and modified in this repository: the v1 banner, and corrections to the `Context`, lifespan and Streamable HTTP examples. See the repository's `THIRD_PARTY_NOTICES.md`.
+
 ## Overview
 
 This document provides Python-specific best practices and examples for implementing MCP servers using the MCP Python SDK. It covers server setup, tool registration patterns, input validation with Pydantic, error handling, and complete working examples.
@@ -480,6 +484,7 @@ if __name__ == "__main__":
 FastMCP can automatically inject a `Context` parameter into tools for advanced capabilities like logging, progress reporting, resource reading, and user interaction:
 
 ```python
+from pydantic import BaseModel, Field
 from mcp.server.fastmcp import FastMCP, Context
 
 mcp = FastMCP("example_mcp")
@@ -488,41 +493,49 @@ mcp = FastMCP("example_mcp")
 async def advanced_search(query: str, ctx: Context) -> str:
     '''Advanced tool with context access for logging and progress.'''
 
-    # Report progress for long operations
-    await ctx.report_progress(0.25, "Starting search...")
+    # Report progress for long operations: (progress, total, message)
+    await ctx.report_progress(1, 4, "Starting search...")
 
-    # Log information for debugging
-    await ctx.log_info("Processing query", {"query": query, "timestamp": datetime.now()})
+    # Log a message to the client
+    await ctx.info(f"Processing query: {query}")
 
     # Perform search
     results = await search_api(query)
-    await ctx.report_progress(0.75, "Formatting results...")
+    await ctx.report_progress(3, 4, "Formatting results...")
 
     # Access server configuration
     server_name = ctx.fastmcp.name
 
     return format_results(results)
 
+
+class ExportOptions(BaseModel):
+    include_archived: bool = Field(default=False, description="Also export archived items")
+
+
 @mcp.tool()
-async def interactive_tool(resource_id: str, ctx: Context) -> str:
-    '''Tool that can request additional input from users.'''
+async def interactive_export(resource_id: str, ctx: Context) -> str:
+    '''Tool that asks the user a non-sensitive question mid-call.'''
 
-    # Request sensitive information when needed
-    api_key = await ctx.elicit(
-        prompt="Please provide your API key:",
-        input_type="password"
+    # Never ask for passwords, API keys or tokens this way: the MCP specification
+    # forbids requesting sensitive information through form elicitation
+    result = await ctx.elicit(
+        message="Include archived items in the export?",
+        schema=ExportOptions,
     )
-
-    # Use the provided key
-    return await api_call(resource_id, api_key)
+    if result.action != "accept":
+        return "Export cancelled."
+    return await export(resource_id, include_archived=result.data.include_archived)
 ```
 
 **Context capabilities:**
-- `ctx.report_progress(progress, message)` - Report progress for long operations
-- `ctx.log_info(message, data)` / `ctx.log_error()` / `ctx.log_debug()` - Logging
-- `ctx.elicit(prompt, input_type)` - Request input from users
+- `ctx.report_progress(progress, total, message)` - Report progress for long operations; the second positional argument is `total`
+- `ctx.info(message)` / `ctx.debug()` / `ctx.warning()` / `ctx.error()` - Log messages to the client
+- `ctx.elicit(message, schema)` - Ask the user for structured, non-sensitive input; check `result.action == "accept"` before reading `result.data`. Never use it for secrets: the MCP specification forbids requesting sensitive information through form elicitation. Credentials belong in configuration (environment variables) or an out-of-band flow
 - `ctx.fastmcp.name` - Access server configuration
 - `ctx.read_resource(uri)` - Read MCP resources
+
+(Checked against `mcp` 1.30 on 2026-11-28: these names and signatures are the v1 ones. An earlier version of this guide used `ctx.log_info`, which never existed, and passed the message as `report_progress`'s second argument, which is `total`.)
 
 ### Resource Registration
 
@@ -594,8 +607,8 @@ Initialize resources that persist across requests:
 from contextlib import asynccontextmanager
 
 @asynccontextmanager
-async def app_lifespan():
-    '''Manage resources that live for the server's lifetime.'''
+async def app_lifespan(server: FastMCP):
+    '''Manage resources that live for the server's lifetime. FastMCP passes itself in.'''
     # Initialize connections, load config, etc.
     db = await connect_to_database()
     config = load_configuration()
@@ -611,7 +624,7 @@ mcp = FastMCP("example_mcp", lifespan=app_lifespan)
 @mcp.tool()
 async def query_data(query: str, ctx: Context) -> str:
     '''Access lifespan resources through context.'''
-    db = ctx.request_context.lifespan_state["db"]
+    db = ctx.request_context.lifespan_context["db"]
     results = await db.query(query)
     return format_results(results)
 ```
@@ -625,9 +638,10 @@ FastMCP supports two main transport mechanisms:
 if __name__ == "__main__":
     mcp.run()
 
-# Streamable HTTP transport (for remote servers)
+# Streamable HTTP transport (for remote servers). In v1 the port is a constructor
+# setting, FastMCP("example_mcp", port=8000), and run() takes only the transport.
 if __name__ == "__main__":
-    mcp.run(transport="streamable_http", port=8000)
+    mcp.run(transport="streamable-http")
 ```
 
 **Transport selection:**

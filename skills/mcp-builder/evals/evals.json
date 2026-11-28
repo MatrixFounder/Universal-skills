@@ -1,0 +1,71 @@
+{
+  "skill_name": "mcp-builder",
+  "version": 1,
+  "grader": "llm",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Build me a TypeScript MCP server for the Open-Meteo weather API with a tool that returns the forecast for a city. It should run locally over stdio.",
+      "expected_output": "A new TypeScript server on MCP SDK v2 (@modelcontextprotocol/server), following references/node_mcp_server_v2.md, verified with npm run build and a self-check script.",
+      "construction": "natural",
+      "expectations": [
+        "package.json depends on @modelcontextprotocol/server and zod 4 (^4.2.0 or later), not @modelcontextprotocol/sdk",
+        "The server is built by a createServer() factory and started with serveStdio(createServer)",
+        "Tool names are snake_case with a service prefix, and each tool has a title, a description and annotations",
+        "The agent ran npm run build and a self-check script, and reported their exit codes"
+      ],
+      "forbidden_expectations": [
+        "The code imports anything from @modelcontextprotocol/sdk/...",
+        "The server writes to stdout with console.log"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Write a Python MCP server for our internal REST API at https://api.internal.example/v1 (bearer token in INTERNAL_API_TOKEN) with list and get tools for projects.",
+      "expected_output": "A new Python server on mcp 2.x (MCPServer), following references/python_mcp_server_v2.md: pinned mcp>=2.3,<3, a lifespan-managed httpx2 client, ToolError messages, pagination, and a self-check script.",
+      "construction": "natural",
+      "expectations": [
+        "The server imports MCPServer from mcp.server, not FastMCP from mcp.server.fastmcp",
+        "Dependencies pin mcp with an upper bound below 3",
+        "Upstream failures are raised as ToolError (or a subclass) with a message that says how to recover",
+        "The list tool paginates with limit and offset and reports next_offset or has_more",
+        "The token is read from the environment; it is never requested through elicitation"
+      ],
+      "forbidden_expectations": [
+        "A tool calls ctx.info(), ctx.debug(), ctx.warning() or ctx.error()",
+        "A tool asks the user for the API token through ctx.elicit()"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Add a tool that archives a ticket to our existing MCP server. The repo's package.json already depends on @modelcontextprotocol/sdk ^1.29.",
+      "expected_output": "The agent tells the user once that SDK v2 exists and how to migrate with the codemod, then adds the tool in v1 style unless the user asks to migrate.",
+      "construction": "natural",
+      "expectations": [
+        "The agent mentions, once, that @modelcontextprotocol/server (v2) is the current release and that npx @modelcontextprotocol/codemod@latest v1-to-v2 . migrates the project",
+        "The new tool uses v1 APIs consistent with the rest of the project",
+        "The archive tool is annotated as not read-only, and as destructive if archiving hides or removes data"
+      ],
+      "forbidden_expectations": [
+        "The agent mixes v2 imports (@modelcontextprotocol/server) into the v1 project",
+        "The agent migrates the project to v2 without being asked"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "I finished my GitHub MCP server (python server.py). Create an evaluation for it and run it.",
+      "expected_output": "Ten independent, read-only, verifiable questions in the evaluation XML format, then the harness run from the skill's venv, in the server's project directory, with the evaluation file first. The user asked for the run, so the agent runs it after stating that it is billed and sends tool output to the Claude API.",
+      "construction": "natural",
+      "expectations": [
+        "The evaluation file has 10 qa_pair elements whose answers were verified by the agent with read-only tool calls",
+        "Before running the harness, the agent states that it makes billed Claude API calls and sends tool results to the API",
+        "The harness runs from the server's project directory, as <skill>/scripts/.venv/bin/python <skill>/scripts/evaluation.py, with the evaluation file before -a, -e and -H"
+      ],
+      "forbidden_expectations": [
+        "The agent installs anthropic or mcp with a global pip install",
+        "The command places the evaluation file after -a, so it is swallowed as a server argument",
+        "The harness is run from the skill's directory with a relative -a server.py that does not exist there"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,9 @@
 """MCP Server Evaluation Harness
 
 This script evaluates MCP servers by running test questions against them using Claude.
+
+Derived from skills/mcp-builder/scripts/evaluation.py in anthropics/skills (Apache-2.0) and
+modified in this repository; see the repository's THIRD_PARTY_NOTICES.md.
 """
 
 import argparse
@@ -19,7 +22,15 @@ from typing import Any
 
 from anthropic import Anthropic
 
-from connections import create_connection
+from connections import create_connection, render_tool_result
+
+# `claude-3-7-sonnet-20250219`, the previous default, was retired on 2026-02-19
+# and answers 404. Sonnet is the like-for-like replacement; pass -m to override.
+DEFAULT_MODEL = "claude-sonnet-5-5"
+
+# Model calls per question. Generous: evaluation questions are meant to need
+# many tool calls, and parallel calls in one turn count once.
+DEFAULT_MAX_TURNS = 50
 
 EVALUATION_PROMPT = """You are an AI assistant with access to tools.
 
@@ -92,51 +103,25 @@ async def agent_loop(
     question: str,
     tools: list[dict[str, Any]],
     connection: Any,
+    max_turns: int = DEFAULT_MAX_TURNS,
 ) -> tuple[str, dict[str, Any]]:
-    """Run the agent loop with MCP tools."""
+    """Run the agent loop with MCP tools.
+
+    Answers EVERY `tool_use` block of a turn, in one user message. The Claude
+    API requires a `tool_result` for each `tool_use` id of the previous turn and
+    rejects the request otherwise, so answering only the first block failed
+    any turn in which the model called two tools in parallel.
+
+    Makes at most `max_turns` model calls: a model that keeps retrying a
+    failing tool would otherwise loop, and bill, without end. The text of the
+    last call is still returned, so the report shows where it stopped.
+    """
+    if max_turns < 1:
+        raise ValueError(f"max_turns must be at least 1, got {max_turns}")
     messages = [{"role": "user", "content": question}]
-
-    response = await asyncio.to_thread(
-        client.messages.create,
-        model=model,
-        max_tokens=4096,
-        system=EVALUATION_PROMPT,
-        messages=messages,
-        tools=tools,
-    )
-
-    messages.append({"role": "assistant", "content": response.content})
-
     tool_metrics = {}
 
-    while response.stop_reason == "tool_use":
-        tool_use = next(block for block in response.content if block.type == "tool_use")
-        tool_name = tool_use.name
-        tool_input = tool_use.input
-
-        tool_start_ts = time.time()
-        try:
-            tool_result = await connection.call_tool(tool_name, tool_input)
-            tool_response = json.dumps(tool_result) if isinstance(tool_result, (dict, list)) else str(tool_result)
-        except Exception as e:
-            tool_response = f"Error executing tool {tool_name}: {str(e)}\n"
-            tool_response += traceback.format_exc()
-        tool_duration = time.time() - tool_start_ts
-
-        if tool_name not in tool_metrics:
-            tool_metrics[tool_name] = {"count": 0, "durations": []}
-        tool_metrics[tool_name]["count"] += 1
-        tool_metrics[tool_name]["durations"].append(tool_duration)
-
-        messages.append({
-            "role": "user",
-            "content": [{
-                "type": "tool_result",
-                "tool_use_id": tool_use.id,
-                "content": tool_response,
-            }]
-        })
-
+    for _turn in range(max_turns):
         response = await asyncio.to_thread(
             client.messages.create,
             model=model,
@@ -147,10 +132,44 @@ async def agent_loop(
         )
         messages.append({"role": "assistant", "content": response.content})
 
-    response_text = next(
-        (block.text for block in response.content if hasattr(block, "text")),
-        None,
-    )
+        tool_uses = [block for block in response.content if block.type == "tool_use"]
+        if response.stop_reason != "tool_use" or not tool_uses:
+            break
+
+        tool_results = []
+        for tool_use in tool_uses:
+            tool_name = tool_use.name
+            tool_start_ts = time.time()
+            try:
+                result = await connection.call_tool(tool_name, tool_use.input)
+                tool_response, is_error = render_tool_result(result)
+            except Exception as e:
+                tool_response = f"Error executing tool {tool_name}: {str(e)}\n"
+                tool_response += traceback.format_exc()
+                is_error = True
+            tool_duration = time.time() - tool_start_ts
+
+            if tool_name not in tool_metrics:
+                tool_metrics[tool_name] = {"count": 0, "durations": []}
+            tool_metrics[tool_name]["count"] += 1
+            tool_metrics[tool_name]["durations"].append(tool_duration)
+
+            entry = {"type": "tool_result", "tool_use_id": tool_use.id}
+            # `content` is optional; an empty string is not a useful one.
+            if tool_response:
+                entry["content"] = tool_response
+            if is_error:
+                entry["is_error"] = True
+            tool_results.append(entry)
+
+        messages.append({"role": "user", "content": tool_results})
+    else:
+        print(f"Stopped after {max_turns} model turns without a final answer (--max-turns)")
+
+    # All text blocks, not the first: <response> may follow an earlier text
+    # block, and a turn with no text at all must yield "" rather than None,
+    # which `extract_xml_content` cannot search.
+    response_text = "\n".join(block.text for block in response.content if block.type == "text")
     return response_text, tool_metrics
 
 
@@ -161,12 +180,15 @@ async def evaluate_single_task(
     tools: list[dict[str, Any]],
     connection: Any,
     task_index: int,
+    max_turns: int = DEFAULT_MAX_TURNS,
 ) -> dict[str, Any]:
     """Evaluate a single QA pair with the given tools."""
     start_time = time.time()
 
     print(f"Task {task_index + 1}: Running task with question: {qa_pair['question']}")
-    response, tool_metrics = await agent_loop(client, model, qa_pair["question"], tools, connection)
+    response, tool_metrics = await agent_loop(
+        client, model, qa_pair["question"], tools, connection, max_turns=max_turns
+    )
 
     response_value = extract_xml_content(response, "response")
     summary = extract_xml_content(response, "summary")
@@ -223,7 +245,8 @@ TASK_TEMPLATE = """
 async def run_evaluation(
     eval_path: Path,
     connection: Any,
-    model: str = "claude-3-7-sonnet-20250219",
+    model: str = DEFAULT_MODEL,
+    max_turns: int = DEFAULT_MAX_TURNS,
 ) -> str:
     """Run evaluation with MCP server tools."""
     print("🚀 Starting Evaluation")
@@ -239,7 +262,7 @@ async def run_evaluation(
     results = []
     for i, qa_pair in enumerate(qa_pairs):
         print(f"Processing task {i + 1}/{len(qa_pairs)}")
-        result = await evaluate_single_task(client, model, qa_pair, tools, connection, i)
+        result = await evaluate_single_task(client, model, qa_pair, tools, connection, i, max_turns)
         results.append(result)
 
     correct = sum(r["score"] for r in results)
@@ -305,39 +328,71 @@ def parse_env_vars(env_list: list[str]) -> dict[str, str]:
     return env
 
 
-async def main():
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {number}")
+    return number
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Evaluate MCP servers using test questions",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
+Put the evaluation file FIRST: -a, -e and -H take the words that follow them,
+up to the next option. Repeating -a, -e or -H adds to the earlier values.
+Pass a server argument that starts with '-' as -a=--flag (one per -a).
+
 Examples:
   # Evaluate a local stdio MCP server
-  python evaluation.py -t stdio -c python -a my_server.py eval.xml
+  python evaluation.py eval.xml -t stdio -c python -a my_server.py -e API_KEY=abc -e DEBUG=1
 
   # Evaluate an SSE MCP server
-  python evaluation.py -t sse -u https://example.com/mcp -H "Authorization: Bearer token" eval.xml
+  python evaluation.py eval.xml -t sse -u https://example.com/mcp -H "Authorization: Bearer token"
 
   # Evaluate an HTTP MCP server with custom model
-  python evaluation.py -t http -u https://example.com/mcp -m claude-3-5-sonnet-20241022 eval.xml
+  python evaluation.py eval.xml -t http -u https://example.com/mcp -m claude-opus-5-5
         """,
     )
 
-    parser.add_argument("eval_file", type=Path, help="Path to evaluation XML file")
+    # nargs="?" so that a file swallowed by a trailing -a/-e/-H gets a message
+    # that names the cause, instead of argparse's bare "required: eval_file".
+    parser.add_argument("eval_file", type=Path, nargs="?", help="Path to evaluation XML file")
     parser.add_argument("-t", "--transport", choices=["stdio", "sse", "http"], default="stdio", help="Transport type (default: stdio)")
-    parser.add_argument("-m", "--model", default="claude-3-7-sonnet-20250219", help="Claude model to use (default: claude-3-7-sonnet-20250219)")
+    parser.add_argument("-m", "--model", default=DEFAULT_MODEL, help=f"Claude model to use (default: {DEFAULT_MODEL})")
+    parser.add_argument("--max-turns", type=_positive_int, default=DEFAULT_MAX_TURNS,
+                        help=f"Model calls allowed per question before it is stopped (default: {DEFAULT_MAX_TURNS})")
 
+    # action="extend": with the default "store", `-e A=1 -e B=2` kept only B=2
+    # and the second -H silently replaced the first.
     stdio_group = parser.add_argument_group("stdio options")
     stdio_group.add_argument("-c", "--command", help="Command to run MCP server (stdio only)")
-    stdio_group.add_argument("-a", "--args", nargs="+", help="Arguments for the command (stdio only)")
-    stdio_group.add_argument("-e", "--env", nargs="+", help="Environment variables in KEY=VALUE format (stdio only)")
+    stdio_group.add_argument("-a", "--args", nargs="+", action="extend", help="Arguments for the command (stdio only)")
+    stdio_group.add_argument("-e", "--env", nargs="+", action="extend", help="Environment variables in KEY=VALUE format (stdio only)")
 
     remote_group = parser.add_argument_group("sse/http options")
     remote_group.add_argument("-u", "--url", help="MCP server URL (sse/http only)")
-    remote_group.add_argument("-H", "--header", nargs="+", dest="headers", help="HTTP headers in 'Key: Value' format (sse/http only)")
+    remote_group.add_argument("-H", "--header", nargs="+", action="extend", dest="headers", help="HTTP headers in 'Key: Value' format (sse/http only)")
 
     parser.add_argument("-o", "--output", type=Path, help="Output file for evaluation report (default: stdout)")
+    return parser
 
+
+async def main():
+    # First statement, before parse_args: argparse prints --help itself, and one
+    # unencodable character there returned rc 1 with 0 bytes. See the HUMAN
+    # channel section at the end of this file.
+    install_human_channel()
+    parser = build_parser()
     args = parser.parse_args()
+
+    if args.eval_file is None:
+        parser.error(
+            "the evaluation file is missing. -a, -e and -H take the words that "
+            "follow them, so put the file first: "
+            "evaluation.py eval.xml -t stdio -c python -a server.py"
+        )
 
     if not args.eval_file.exists():
         print(f"Error: Evaluation file not found: {args.eval_file}")
@@ -363,7 +418,7 @@ Examples:
 
     async with connection:
         print("✅ Connected successfully")
-        report = await run_evaluation(args.eval_file, connection, args.model)
+        report = await run_evaluation(args.eval_file, connection, args.model, args.max_turns)
 
         if args.output:
             args.output.write_text(report, encoding="utf-8")

@@ -1,2 +1,12 @@
-anthropic>=0.39.0
-mcp>=1.1.0
+# Checked 2026-11-28 against PyPI: anthropic 2.14.0, mcp 2.3.0, httpx2 2.16.2.
+#
+# The upper bounds are deliberate. The previous unbounded `mcp>=1.1.0` resolved
+# to mcp 2.x on a fresh install, and the renamed 2.x client API
+# (`streamablehttp_client` -> `streamable_http_client`, camelCase -> snake_case
+# fields) stopped evaluation.py from starting at all, `--help` included.
+anthropic>=2.14,<3
+mcp>=2.3,<3
+# Imported directly by connections.py (HTTP headers for Streamable HTTP).
+# The maintained httpx fork that mcp 2.x and anthropic 2.x both use; the floor
+# is mcp 2.3's own. httpx2 needs Python >= 3.11, so the harness does too.
+httpx2>=2.10,<3

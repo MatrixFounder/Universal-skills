@@ -14,6 +14,10 @@ on:
       # its suite too, so a design-md-only PR must still trigger this
       # workflow or that guard is unreachable for it.
       - "skills/design-md/**"
+      # Same for mcp-builder: its own workflow runs its suite, but the
+      # harness job's symlink, subprocess-decode and file-codec guards
+      # cover its scripts too.
+      - "skills/mcp-builder/**"
       - "scripts/sync-plugins.sh"
       - "scripts/check_framework_copies.py"
       - "tests/**"

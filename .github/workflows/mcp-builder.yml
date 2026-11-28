@@ -1,0 +1,55 @@
+name: mcp-builder
+
+# mcp-builder is Apache-2.0 and standalone, so it stays out of the office-skills
+# matrix, like design-md. Its suite exercises the evaluation harness against a real
+# local MCP server and a local fake of the Claude Messages API (no API key, no billed
+# calls), and builds the TypeScript v2 guide's examples from a committed lockfile.
+#
+# The repo-wide guards (symlink invocation, subprocess-decode, file-codec) run in
+# office-skills.yml's `harness` job, which this skill's paths also trigger.
+#
+# Versions checked 2026-11-28: actions/checkout v7, setup-python v7, setup-node v7,
+# cache v6; Python 3.15 is the current stable line (every compiled dependency of the
+# harness ships cp315 manylinux wheels); Node 26 is the current LTS line.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "skills/mcp-builder/**"
+      - ".github/workflows/mcp-builder.yml"
+  pull_request:
+    paths:
+      - "skills/mcp-builder/**"
+      - ".github/workflows/mcp-builder.yml"
+  workflow_dispatch:
+
+jobs:
+  mcp-builder:
+    name: mcp-builder
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+
+      - name: Cache npm downloads for the guide check
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-mcp-builder-${{ hashFiles('skills/mcp-builder/scripts/tests/fixtures/ts_guide/package-lock.json') }}
+
+      - name: install.sh
+        run: bash skills/mcp-builder/scripts/install.sh
+
+      - name: validate_skill
+        run: python3 skills/skill-creator/scripts/validate_skill.py skills/mcp-builder
+
+      - name: E2E
+        run: bash skills/mcp-builder/scripts/tests/test_e2e.sh

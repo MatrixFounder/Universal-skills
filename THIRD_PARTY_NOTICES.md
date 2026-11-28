@@ -75,6 +75,9 @@ None are bundled in this repository.
 | `trafilatura` | Apache-2.0 | html (lite article + title/date/author extraction) |
 | `playwright` | Apache-2.0 | html (headless Chromium engine for JS/SPA pages; **soft-optional**, installed via `scripts/requirements-chrome.txt` only with `install.sh --with-chrome`) |
 | `yt-dlp` | Unlicense (public domain) | transcript-fetcher (YouTube/Vimeo/X.com metadata + caption/audio download — the only hard runtime dependency of this skill) |
+| `mcp` (MCP Python SDK) | MIT | mcp-builder (`scripts/connections.py` — MCP client for the evaluation harness) |
+| `anthropic` (Anthropic Python SDK) | Apache-2.0 | mcp-builder (`scripts/evaluation.py` — Claude Messages API client for the evaluation harness) |
+| `httpx2` | BSD-3-Clause | mcp-builder (`scripts/connections.py` — HTTP client carrying `-H` headers on Streamable HTTP; also a dependency of `mcp` and `anthropic`) |
 
 ## JavaScript Libraries (runtime dependencies)
 
@@ -85,6 +88,7 @@ this repository.
 | Package | License | Used by |
 |---|---|---|
 | `docx` (docx-js) | MIT | docx/md2docx.js |
+| `@modelcontextprotocol/server`, `/client`, `/node`, `/express` (MCP TypeScript SDK v2); `zod`; `express`; `typescript`; `tsx` | Apache-2.0 (MCP SDK, `typescript`); MIT (`zod`, `express`, `tsx`) | mcp-builder **test only** — `scripts/tests/check_ts_guide.sh` installs them into a temporary directory from the committed `scripts/tests/fixtures/ts_guide/package-lock.json` to build the TypeScript guide's examples. Not a runtime dependency of the skill; no copy lives in this repository |
 | `@google/design.md` | Apache-2.0 | design-md (`scripts/lint`, `scripts/check-contrast`) — **not installed and not bundled**: the pinned version `@google/design.md@0.4.0` is fetched and run on demand via `npx --yes`, so no copy of it lives in this repository and no `package.json` depends on it |
 | `marked` | MIT | docx/md2docx.js, pptx/md2pptx.js |
 | `mammoth` | Apache-2.0 | docx/docx2md.js |
@@ -120,7 +124,14 @@ repository does not link against, modify, or redistribute them.
 | Service | Terms | Used by |
 |---|---|---|
 | Jina Reader (`r.jina.ai`) | Jina AI Terms of Service (external API; keyless free tier, optional `JINA_API_KEY`) | html (`--engine jina` ONLY — server-side render of a JS/anti-bot page). **Opt-in**: it is never called by the default `auto` engine. No Jina code or dependency is bundled; the skill simply makes an HTTPS request, sending the **target URL** to the service. Do not use for sensitive/internal URLs. |
+| Claude API (`api.anthropic.com`) | Anthropic Commercial Terms of Service (external API; requires `ANTHROPIC_API_KEY`) | mcp-builder (`scripts/evaluation.py` ONLY — runs the evaluation questions). Called only when the user runs the harness. Each request **sends the evaluation question, the server's tool definitions, and every tool result** to the service, so tool output from the server under test leaves the machine. Endpoint is configurable (`ANTHROPIC_BASE_URL`). |
 | OpenAI Whisper API (`api.openai.com`) — or any OpenAI-compatible transcription server (Groq, self-hosted, …) | OpenAI API Terms (or the configured provider's terms) | transcript-fetcher (`--asr-allow-cloud` ONLY — the lowest-priority cloud ASR backend). **Opt-in**: never called without the flag AND an API key. No OpenAI code/dependency is bundled; the skill makes an HTTPS request **sending the target audio** to the service. Endpoint is configurable (`TRANSCRIPT_FETCHER_OPENAI_BASE_URL` / `…_TRANSCRIBE_ENDPOINT`). Do not use for sensitive audio. |
+
+## Adapted Content (bundled, derived from third-party work)
+
+| Source | License | Where |
+|---|---|---|
+| [anthropics/skills](https://github.com/anthropics/skills) — `skills/mcp-builder/` | Apache-2.0 | `skills/mcp-builder/`. Derived and modified, each stating so in its header or footer: `SKILL.md`, `references/evaluation.md`, `references/node_mcp_server.md`, `references/node_mcp_server_v2.md` (from upstream commit `ca45fc4`), `references/python_mcp_server.md`, `references/python_mcp_server_v2.md` (written here against the Python SDK's documentation, reusing the structure and several passages of `node_mcp_server_v2.md`), `scripts/evaluation.py`, `scripts/connections.py`. Copied unmodified: `references/mcp_best_practices.md`, `scripts/example_evaluation.xml`, and `examples/evaluation_example.xml` (the inline example of upstream `SKILL.md`). Original to this repository: `scripts/install.sh`, `scripts/tests/`, `evals/`. The Apache-2.0 text is the repository's root [`LICENSE`](LICENSE) |
 
 ## Attribution
 

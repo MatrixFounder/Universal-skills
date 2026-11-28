@@ -1,5 +1,7 @@
 # MCP Server Evaluation Guide
 
+> Derived from `skills/mcp-builder/reference/evaluation.md` in [anthropics/skills](https://github.com/anthropics/skills) (Apache-2.0) and modified in this repository: the harness setup, command lines, options and model were updated for the fixed `scripts/evaluation.py`. See the repository's `THIRD_PARTY_NOTICES.md`.
+
 ## Overview
 
 This document provides guidance on creating comprehensive evaluations for MCP servers. Evaluations test whether LLMs can effectively use your MCP server to answer realistic, complex questions using only the tools provided.
@@ -381,16 +383,18 @@ After creating your evaluation file, you can use the provided evaluation harness
 
 ## Setup
 
-1. **Install Dependencies**
+1. **Install Dependencies** into the skill's own virtual environment (never globally):
 
    ```bash
-   pip install -r scripts/requirements.txt
+   bash <skill>/scripts/install.sh   # creates <skill>/scripts/.venv from requirements.txt
    ```
 
-   Or install manually:
-   ```bash
-   pip install anthropic mcp
-   ```
+   `<skill>` stands for this skill's directory. Run the examples below **from the server's
+   project directory**: the harness starts a stdio server in its own working directory, so
+   `-c` and `-a` resolve against it. Name the server's own interpreter (`-c .venv/bin/python`)
+   so that the server runs with its own dependencies. The harness needs `mcp` 2.x; it
+   still evaluates servers built on SDK 1.x, because the protocol version is negotiated
+   when the client connects.
 
 2. **Set API Key**
 
@@ -422,41 +426,41 @@ The evaluation script (`scripts/evaluation.py`) supports three transport types:
 **Important:**
 - **stdio transport**: The evaluation script automatically launches and manages the MCP server process for you. Do not run the server manually.
 - **sse/http transports**: You must start the MCP server separately before running the evaluation. The script connects to the already-running server at the specified URL.
+- **Put the evaluation file first.** `-a`, `-e` and `-H` take the words that follow them, up to the next option, so a file placed after them is read as one more server argument, variable or header. Repeating `-a`, `-e` or `-H` adds to the earlier values.
+- **Server arguments that start with `-`** cannot follow `-a` as separate words, because they read as options. Pass each one attached: `-a server.py -a=--port -a 3000`.
 
 ### 1. Local STDIO Server
 
 For locally-run MCP servers (script launches the server automatically):
 
 ```bash
-python scripts/evaluation.py \
+<skill>/scripts/.venv/bin/python <skill>/scripts/evaluation.py evaluation.xml \
   -t stdio \
-  -c python \
-  -a my_mcp_server.py \
-  evaluation.xml
+  -c .venv/bin/python \
+  -a my_mcp_server.py
 ```
 
-With environment variables:
+With environment variables (merged over a safe default environment that keeps `PATH`):
 ```bash
-python scripts/evaluation.py \
+<skill>/scripts/.venv/bin/python <skill>/scripts/evaluation.py evaluation.xml \
   -t stdio \
-  -c python \
+  -c .venv/bin/python \
   -a my_mcp_server.py \
   -e API_KEY=abc123 \
-  -e DEBUG=true \
-  evaluation.xml
+  -e DEBUG=true
 ```
 
 ### 2. Server-Sent Events (SSE)
 
-For SSE-based MCP servers (you must start the server first):
+For SSE-based MCP servers (you must start the server first). SSE is the deprecated
+transport; use it only for servers that do not offer Streamable HTTP:
 
 ```bash
-python scripts/evaluation.py \
+<skill>/scripts/.venv/bin/python <skill>/scripts/evaluation.py evaluation.xml \
   -t sse \
   -u https://example.com/mcp \
   -H "Authorization: Bearer token123" \
-  -H "X-Custom-Header: value" \
-  evaluation.xml
+  -H "X-Custom-Header: value"
 ```
 
 ### 3. HTTP (Streamable HTTP)
@@ -464,39 +468,63 @@ python scripts/evaluation.py \
 For HTTP-based MCP servers (you must start the server first):
 
 ```bash
-python scripts/evaluation.py \
+<skill>/scripts/.venv/bin/python <skill>/scripts/evaluation.py evaluation.xml \
   -t http \
   -u https://example.com/mcp \
-  -H "Authorization: Bearer token123" \
-  evaluation.xml
+  -H "Authorization: Bearer token123"
 ```
 
 ## Command-Line Options
 
 ```
-usage: evaluation.py [-h] [-t {stdio,sse,http}] [-m MODEL] [-c COMMAND]
-                     [-a ARGS [ARGS ...]] [-e ENV [ENV ...]] [-u URL]
-                     [-H HEADERS [HEADERS ...]] [-o OUTPUT]
-                     eval_file
+usage: evaluation.py [-h] [-t {stdio,sse,http}] [-m MODEL]
+                     [--max-turns MAX_TURNS] [-c COMMAND] [-a ARGS [ARGS ...]]
+                     [-e ENV [ENV ...]] [-u URL] [-H HEADERS [HEADERS ...]]
+                     [-o OUTPUT]
+                     [eval_file]
 
 positional arguments:
   eval_file             Path to evaluation XML file
 
-optional arguments:
-  -h, --help            Show help message
-  -t, --transport       Transport type: stdio, sse, or http (default: stdio)
-  -m, --model           Claude model to use (default: claude-3-7-sonnet-20250219)
-  -o, --output          Output file for report (default: print to stdout)
+options:
+  -h, --help            show this help message and exit
+  -t, --transport {stdio,sse,http}
+                        Transport type (default: stdio)
+  -m, --model MODEL     Claude model to use (default: claude-sonnet-5-5)
+  --max-turns MAX_TURNS
+                        Model calls allowed per question before it is stopped
+                        (default: 50)
+  -o, --output OUTPUT   Output file for evaluation report (default: stdout)
 
 stdio options:
-  -c, --command         Command to run MCP server (e.g., python, node)
-  -a, --args            Arguments for the command (e.g., server.py)
-  -e, --env             Environment variables in KEY=VALUE format
+  -c, --command COMMAND
+                        Command to run MCP server (stdio only)
+  -a, --args ARGS [ARGS ...]
+                        Arguments for the command (stdio only)
+  -e, --env ENV [ENV ...]
+                        Environment variables in KEY=VALUE format (stdio only)
 
 sse/http options:
-  -u, --url             MCP server URL
-  -H, --header          HTTP headers in 'Key: Value' format
+  -u, --url URL         MCP server URL (sse/http only)
+  -H, --header HEADERS [HEADERS ...]
+                        HTTP headers in 'Key: Value' format (sse/http only)
 ```
+
+`eval_file` is shown as optional only so that a missing file gets an error naming the
+cause; every run needs one.
+
+### What the Model Sees
+
+Each tool call's result reaches the model as text: text blocks verbatim, an embedded
+text resource as its text, other blocks (images, audio, resource links) as a JSON
+description with base64 payloads left out, and a result with only `structuredContent`
+as that JSON. A result with `isError: true` is passed on as a Claude API `tool_result`
+with `is_error: true`. When the model calls several tools in one turn, every call is
+answered in the next turn. Everything the model sees is sent to the Claude API, so run
+evaluations against data you are allowed to send there.
+
+Each question gets at most `--max-turns` model calls (default 50). A question that hits
+the limit is stopped and scored on whatever the last answer contained.
 
 ## Output
 
@@ -519,12 +547,11 @@ The evaluation script generates a detailed report including:
 ### Save Report to File
 
 ```bash
-python scripts/evaluation.py \
+<skill>/scripts/.venv/bin/python <skill>/scripts/evaluation.py evaluation.xml \
   -t stdio \
-  -c python \
-  -a my_server.py \
+  -c .venv/bin/python \
   -o evaluation_report.md \
-  evaluation.xml
+  -a my_server.py
 ```
 
 ## Complete Example Workflow
@@ -553,20 +580,19 @@ Here's a complete example of creating and running an evaluation:
 2. **Install dependencies**:
 
 ```bash
-pip install -r scripts/requirements.txt
+bash <skill>/scripts/install.sh
 export ANTHROPIC_API_KEY=your_api_key
 ```
 
 3. **Run evaluation**:
 
 ```bash
-python scripts/evaluation.py \
+<skill>/scripts/.venv/bin/python <skill>/scripts/evaluation.py my_evaluation.xml \
   -t stdio \
-  -c python \
+  -c .venv/bin/python \
   -a github_mcp_server.py \
   -e GITHUB_TOKEN=ghp_xxx \
-  -o github_eval_report.md \
-  my_evaluation.xml
+  -o github_eval_report.md
 ```
 
 4. **Review the report** in `github_eval_report.md` to:
@@ -596,7 +622,7 @@ If many evaluations fail:
 ### Timeout Issues
 
 If tasks are timing out:
-- Use a more capable model (e.g., `claude-3-7-sonnet-20250219`)
+- Use a more capable model (e.g., `-m claude-opus-5-5`)
 - Check if tools are returning too much data
 - Verify pagination is working correctly
 - Consider simplifying complex questions
