@@ -9,11 +9,11 @@ Skill-scoped roadmap items live in
 cross-cutting work-items that do not belong to one skill's roadmap row.
 
 <!-- feedback:discovered-issues -->
-- **WI-041** [md2pptx: accent stripe and title underline, no txBox, pptxgenjs 3.12](backlog/wi-041-md2pptx-accent-stripe-txbox-pptxgenjs.md) — effort `M`, status `open`, opened 2026-11-28
 - **WI-032** [Windows support for the office skills](backlog/wi-032-windows-support.md) — effort `L`, status `open`, opened 2026-08-29
 
 ## Closed
 
+- **WI-041** [md2pptx: accent stripe and title underline, no txBox, pptxgenjs 3.12](backlog/wi-041-md2pptx-accent-stripe-txbox-pptxgenjs.md) — effort `M`, status `done`, opened 2026-11-28
 - **WI-043** [xlsx references: LibreOffice and openpyxl gotchas are missing](backlog/wi-043-xlsx-references-libreoffice-openpyxl-gotchas.md) — effort `S`, status `done`, opened 2026-11-28
 - **WI-042** [office/validate.py: untrusted strings printed unescaped](backlog/wi-042-validate-escape-untrusted-strings.md) — effort `S`, status `done`, opened 2026-11-28
 - **WI-040** [md2docx: Heading1–3 defined twice, no keepNext](backlog/wi-040-md2docx-heading-styles-defined-twice.md) — effort `S`, status `done`, opened 2026-11-28
