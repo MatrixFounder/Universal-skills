@@ -95,7 +95,8 @@ this repository.
 | `turndown` | MIT | docx/docx2md.js (via the docx-mastered `html2md_core.js`); html (byte-identical replica) |
 | `turndown-plugin-gfm` | MIT | docx/docx2md.js (via `html2md_core.js`); html (byte-identical replica) |
 | `image-size` | MIT | docx/md2docx.js |
-| `pptxgenjs` | MIT | pptx/md2pptx.js |
+| `pptxgenjs` | MIT | pptx/md2pptx.js, pptx/outline2pptx.js |
+| `jszip` | MIT OR GPL-3.0-or-later (used under MIT) | docx/md2docx.js, docx/html2docx.js, pptx/md2pptx.js, pptx/outline2pptx.js — via `_zip_parts_only.js`, which repacks the generated package without ZIP folder entries (WI-038); also a dependency of `docx` and `pptxgenjs` |
 | `@mermaid-js/mermaid-cli` | MIT | docx/md2docx.js (optional mermaid rendering) |
 | `katex` | MIT | pdf/katex_render.js (optional `$…$`/`$$…$$` → MathML for weasyprint); docx/_math_lib.js (own copy, `$…$`/`$$…$$` → MathML → OMML) |
 | `mathml2omml` | LGPL-3.0-or-later | docx/_math_lib.js (MathML → OOXML `<m:oMath>`; dynamically-loaded npm dependency, same usage pattern as the LGPLv3 LibreOffice invocation in `_soffice.py` — never statically linked or modified) |

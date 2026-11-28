@@ -16,6 +16,10 @@ Design goals:
   the LD_PRELOAD / DYLD_INSERT shim from `office/shim/` so LibreOffice
   can still start. Shim is no-op on AF_UNIX-capable machines (desktop
   macOS / Linux / most CI runners).
+- Render untrusted documents without loading their outside links: for
+  a drawn output (`--convert-to pdf|png|…`) every input package is
+  replaced by a copy whose external relationships point at
+  `about:blank` (hyperlinks kept). See `_outside_links.py` (WI-037).
 - Raise a clear exception on timeout or non-zero exit.
 - Decode every child (`soffice`, `codesign`, `bash`) as UTF-8 rather
   than with the caller's locale codec. `text=True` alone takes the
@@ -38,6 +42,8 @@ import sys
 import tempfile
 import warnings
 from pathlib import Path
+
+from _outside_links import draws, without_outside_links
 
 
 class SofficeError(RuntimeError):
@@ -195,6 +201,31 @@ def _apply_shim_env(env: dict[str, str]) -> bool:
     return False
 
 
+# soffice options whose next argument is a value, never an input document.
+_VALUE_OPTIONS = frozenset({"--convert-to", "-convert-to", "--outdir", "-outdir",
+                            "--infilter", "-infilter", "--print-to-file", "--printer-name"})
+
+
+def _drawable_args(args: list[str], workdir: Path) -> list[str]:
+    """Replace every input document in `args` by a copy without outside links.
+
+    Each input gets its own sub-folder of `workdir`, and the copy keeps the
+    input's file name, so LibreOffice names its output exactly as before.
+    """
+    out: list[str] = []
+    skip_value = False
+    for index, arg in enumerate(args):
+        text = str(arg)
+        if skip_value or text.startswith("-"):
+            skip_value = text in _VALUE_OPTIONS
+            out.append(text)
+            continue
+        if os.path.isfile(text):
+            text = str(without_outside_links(text, workdir / str(index)))
+        out.append(text)
+    return out
+
+
 def run(
     args: list[str],
     *,
@@ -221,7 +252,12 @@ def run(
     soffice still exits 0.
     """
     soffice = find_soffice()
-    with tempfile.TemporaryDirectory(prefix="soffice-profile-") as profile:
+    with tempfile.TemporaryDirectory(prefix="soffice-profile-") as profile, \
+            tempfile.TemporaryDirectory(prefix="soffice-input-") as inputs:
+        if draws(args):
+            # WI-037: drawing loads external relationship targets (local files,
+            # http, UNC). Render a copy whose outside links are cut.
+            args = _drawable_args(args, Path(inputs))
         if profile_seed:
             profile_root = Path(profile).resolve()
             for rel_path, content in profile_seed.items():

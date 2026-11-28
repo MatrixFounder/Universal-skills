@@ -127,3 +127,41 @@ zero and keeps the whole column as text if so. If you write your own
 converter, either pass `dtype=str` to `pandas.read_csv` for the
 affected columns, or set `cell.number_format = "@"` (text format) in
 openpyxl.
+
+## openpyxl traps (measured on openpyxl 3.1.5, 2026-11-28)
+
+Each item below was reproduced on this machine on 2026-11-28; how it
+looks in Excel itself was not checked here (the LibreOffice preview
+hides several of these).
+
+- **Saving a workbook someone gave you drops its text boxes, shapes and
+  slicers.** A text box (`<sp>` in `xl/drawings/drawing1.xml`) and an
+  `xl/slicers/slicer1.xml` part were both gone after
+  `load_workbook(p).save(q)`; the chart in the same drawing survived.
+  Before saving an upload, look for `<xdr:sp ` or `<sp ` in
+  `xl/drawings/*.xml` and for an `xl/slicers/` part. If you find
+  either, tell the user, or edit the sheet XML directly
+  (`office/unpack.py` → edit → `office/pack.py`).
+- **Partly bold or italic cell text is flattened.** A cell holding
+  `plain ` + **`bold`** loads as the `str` `'plain bold'`, and saving
+  that workbook writes it back as plain text, so the bold is gone for
+  good. `load_workbook(p, rich_text=True)` returns a `CellRichText`
+  and keeps the runs.
+- **A formula never gets a number format.** `ws["A1"] =
+  "=DATE(2024,1,1)"` leaves `number_format` at `General`, so the date
+  shows as `45292` and `=0.3` shows as `0.3`, not `30%`. A Python
+  `datetime.date` value does get `yyyy-mm-dd`. Set `number_format` on
+  every new formula cell.
+- **Charts state too little.** openpyxl 3.1 writes no `delete="0"` on
+  the axes, no `roundedCorners="0"` and no `overlay="0"` on the legend
+  and the title. `xlsx_add_chart.py` sets all of them; a chart you
+  build yourself needs `chart.roundedCorners = False`,
+  `chart.legend.overlay = False`, `chart.title.overlay = False` (when
+  it has a title) and, for charts with axes, `chart.x_axis.delete =
+  False` and `chart.y_axis.delete = False`.
+- **A `DateAxis` leaves the value axis pointing at an axis that does
+  not exist.** With `chart.x_axis = DateAxis()` the date axis gets
+  `axId 500`, but the value axis keeps `crossAx 10`, the id of the text
+  axis that was replaced. Set `chart.y_axis.crossAx = 500`. Upstream
+  (anthropics/skills) reports that Excel otherwise offers to repair the
+  file.

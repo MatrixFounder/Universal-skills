@@ -74,6 +74,8 @@ const {
 const archive = require('./_html2docx_archive');
 const walker = require('./_html2docx_walker');
 const preprocess = require('./_html2docx_preprocess');
+const { HEADING_STYLES } = require('./_docx_heading_styles');
+const { withoutFolderEntries } = require('./_zip_parts_only');
 
 // --- CLI parsing ---------------------------------------------------------
 const argv = process.argv.slice(2);
@@ -394,29 +396,15 @@ const doc = new Document({
         ]
     },
     styles: {
-        default: { document: { run: { font: "Arial", size: 24 } } },
-        paragraphStyles: [
-            {
-                id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", quickFormat: true,
-                run: { size: 32, bold: true, font: "Arial" },
-                paragraph: { spacing: { before: 240, after: 240 }, outlineLevel: 0 }
-            },
-            {
-                id: "Heading2", name: "Heading 2", basedOn: "Normal", next: "Normal", quickFormat: true,
-                run: { size: 28, bold: true, font: "Arial" },
-                paragraph: { spacing: { before: 180, after: 180 }, outlineLevel: 1 }
-            },
-            {
-                id: "Heading3", name: "Heading 3", basedOn: "Normal", next: "Normal", quickFormat: true,
-                run: { size: 24, bold: true, font: "Arial" },
-                paragraph: { spacing: { before: 120, after: 120 }, outlineLevel: 2 }
-            },
-        ]
+        // Headings replace docx-js's built-in Heading1–6 instead of being
+        // declared a second time under the same ids (WI-040).
+        default: { document: { run: { font: "Arial", size: 24 } }, ...HEADING_STYLES },
     },
     sections: [section]
 });
 
 Packer.toBuffer(doc)
+    .then(withoutFolderEntries)  // WI-038: parts only, no ZIP folder entries
     .then(buffer => {
         fs.writeFileSync(outputFile, buffer);
         console.log(`Document generated at ${outputFile}`);

@@ -106,7 +106,7 @@ Out of scope (docx-only, no replication): `skills/docx/scripts/docx_*.py`,
 
 ### Cross-skill scripts (4-skill replication, includes pdf)
 
-Two helper files live at `skills/<skill>/scripts/` (sibling to
+Three helper files live at `skills/<skill>/scripts/` (sibling to
 `_soffice.py`, NOT inside `office/`) and are byte-identical across
 **all four** office skills (`docx`, `xlsx`, `pptx`, `pdf`):
 
@@ -115,8 +115,12 @@ Two helper files live at `skills/<skill>/scripts/` (sibling to
 - `preview.py` — universal `INPUT → PNG-grid` renderer; routes `.pdf`
   through Poppler directly and `.docx`/`.xlsx`/`.pptx` (incl. `.docm`/
   `.xlsm`/`.pptm`) through LibreOffice → Poppler.
+- `_outside_links.py` — stdlib-only; before LibreOffice draws a package,
+  points every external non-hyperlink relationship at `about:blank`, so
+  rendering an untrusted document loads no local file, URL or UNC path
+  (WI-037). Imported by `preview.py` and by `_soffice.py`.
 
-When you change either of these:
+When you change any of these:
 
 1. Edit only the docx copy.
 2. Replicate to xlsx, pptx, AND pdf (note: pdf is included even though
@@ -125,6 +129,7 @@ When you change either of these:
    for s in xlsx pptx pdf; do
        cp skills/docx/scripts/_errors.py skills/$s/scripts/_errors.py
        cp skills/docx/scripts/preview.py skills/$s/scripts/preview.py
+       cp skills/docx/scripts/_outside_links.py skills/$s/scripts/_outside_links.py
    done
    ```
 3. Verify byte-identity:
@@ -132,9 +137,17 @@ When you change either of these:
    for s in xlsx pptx pdf; do
        diff -q skills/docx/scripts/_errors.py skills/$s/scripts/_errors.py
        diff -q skills/docx/scripts/preview.py  skills/$s/scripts/preview.py
+       diff -q skills/docx/scripts/_outside_links.py skills/$s/scripts/_outside_links.py
    done
    ```
 4. Re-run all four E2E suites + `validate_skill.py` on all four skills.
+
+One Node helper is byte-identical between **docx and pptx** only:
+`_zip_parts_only.js` repacks a JSZip-written package without ZIP folder
+entries (WI-038) for `md2docx.js`/`html2docx.js` and `md2pptx.js`/
+`outline2pptx.js`. Edit the docx copy, then
+`cp skills/docx/scripts/_zip_parts_only.js skills/pptx/scripts/` and
+`diff -q` the pair.
 
 ### Cross-skill scripts (3-skill replication, OOXML only)
 

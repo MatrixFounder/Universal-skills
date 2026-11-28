@@ -2739,6 +2739,23 @@ else
     nok "T-docx-insert-after-path-traversal" "rc=$pt_rc stderr=$pt_stderr"
 fi
 
+# ---------- upstream sync 2026-11 (WI-036/037/038/040/041/042) ----------
+# Unit + integration suites added with the WIs, plus the office/ suites they
+# extend, which this script did not run before. A zero-test run is a failure.
+echo "upstream-sync suites:"
+for mod in tests.test_outside_links tests.test_docx_writer_package office.tests.test_redlining office.tests.test_validate_output office.tests.test_validate_package_structure; do
+    us_rc=0
+    us_out=$("$PY" -m unittest "$mod" 2>&1) || us_rc=$?
+    us_ran=$(echo "$us_out" | grep -oE 'Ran [0-9]+ tests?' | grep -oE '[0-9]+' | tail -1)
+    us_ran=${us_ran:-0}
+    if [ "$us_rc" -eq 0 ] && [ "$us_ran" -gt 0 ]; then
+        ok "$mod: $us_ran tests passed"
+    else
+        nok "$mod" "rc=$us_rc ran=$us_ran"
+        echo "$us_out" | tail -25
+    fi
+done
+
 echo
 echo "$pass passed, $fail failed"
 FINISHED=1

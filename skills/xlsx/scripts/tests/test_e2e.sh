@@ -471,6 +471,15 @@ assert any(\"duplicate sheet name 'Sheet1'\" in e for e in r['errors']), r
     && ok "office.tests.test_xlsx_validator: all 9 unit tests pass" \
     || nok "XlsxValidator unit tests" "see python -m unittest output"
 
+# Recalc + chart unit suites (WI-035 values spliced into the original,
+# WI-039 explicit chart defaults). The LibreOffice-backed recalc cases skip
+# themselves when soffice is absent, so "OK (skipped=N)" also passes.
+recalc_unit=$("$PY" -m unittest tests.test_xlsx_recalc_verify tests.test_xlsx_recalc_splice \
+    tests.test_xlsx_add_chart_xml 2>&1 | tail -1)
+echo "$recalc_unit" | grep -q "^OK" \
+    && ok "recalc splice / verify + chart XML unit tests pass ($recalc_unit)" \
+    || nok "recalc splice / verify + chart XML unit tests" "$recalc_unit"
+
 # --- cross-7: real password-protect (set/remove via msoffcrypto-tool) -----
 echo "cross-7 password-protect:"
 

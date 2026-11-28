@@ -35,6 +35,7 @@ const crypto = require("crypto");
 const { execSync, spawnSync } = require("child_process");
 const marked = require("marked");
 const pptxgen = require("pptxgenjs");
+const { withoutFolderEntries } = require("./_zip_parts_only");
 
 let _imageSize = null;
 function getImageSize(filePath) {
@@ -102,6 +103,12 @@ function renderMermaid(source) {
   return null;
 }
 
+// Every free text shape is a text box (`txBox="1"`): without the flag screen
+// readers announce it as a graphic (WI-041). No visual change.
+function addTextBox(slide, text, options) {
+  return slide.addText(text, { ...options, isTextBox: true });
+}
+
 const DEFAULT_THEME = {
   name: "Charcoal Minimal",
   bg: "FFFFFF",
@@ -109,6 +116,8 @@ const DEFAULT_THEME = {
   muted: "6B7280",
   accent: "2563EB",
   accentLight: "DBEAFE",
+  // Quote panel tint: the quote colour on it is 4.75:1 (WCAG AA); on accentLight it would be 4.24:1.
+  quoteFill: "EFF6FF",
   heading: { fontFace: "Calibri", fontSize: 30, color: "1F2937", bold: true },
   subheading: { fontFace: "Calibri", fontSize: 18, color: "6B7280" },
   body: { fontFace: "Calibri", fontSize: 15, color: "1F2937" },
@@ -303,16 +312,6 @@ function scaledTheme(theme, tokens) {
   };
 }
 
-function drawAccentStripe(slide, theme, pageLayout) {
-  // Thin vertical bar on the left of every slide — a cheap but
-  // effective way to give every slide a recognisable visual anchor.
-  slide.addShape("rect", {
-    x: 0, y: 0, w: 0.16, h: pageLayout.slideH,
-    fill: { color: theme.accent },
-    line: { type: "none" },
-  });
-}
-
 function pickHeadingSize(title, baseSize) {
   // Long titles need a smaller font to fit on one or two lines.
   // Empirical scaling for ~8.0" wide title area at the chosen face.
@@ -348,7 +347,6 @@ function renderOnePage(pres, baseTheme, title, subtitle, pageTokens, pageLabel, 
   const theme = scaledTheme(baseTheme, pageTokens);
   const slide = pres.addSlide();
   slide.background = { color: theme.bg };
-  drawAccentStripe(slide, theme, pageLayout);
 
   const contentLeft = 0.55;
   const contentWidth = 8.9;
@@ -358,7 +356,7 @@ function renderOnePage(pres, baseTheme, title, subtitle, pageTokens, pageLabel, 
     const titleW = contentWidth - 1.2;
     const titleSize = pickHeadingSize(title, theme.heading.fontSize);
     const titleH = estimateTitleHeight(title, titleSize, titleW);
-    slide.addText(title, {
+    addTextBox(slide, title, {
       x: contentLeft, y, w: titleW, h: titleH,
       ...theme.heading,
       fontSize: titleSize,
@@ -367,7 +365,7 @@ function renderOnePage(pres, baseTheme, title, subtitle, pageTokens, pageLabel, 
       valign: "top",
     });
     if (pageLabel) {
-      slide.addText(pageLabel, {
+      addTextBox(slide, pageLabel, {
         x: contentLeft + contentWidth - 1.15, y: y + 0.15, w: 1.1, h: 0.5,
         fontFace: theme.subheading.fontFace,
         fontSize: 12,
@@ -375,17 +373,14 @@ function renderOnePage(pres, baseTheme, title, subtitle, pageTokens, pageLabel, 
         align: "right",
       });
     }
-    y += titleH + 0.05;
-    // Thin underline under the title for additional visual structure.
-    slide.addShape("rect", {
-      x: contentLeft, y: y - 0.04, w: 0.6, h: 0.04,
-      fill: { color: theme.accent }, line: { type: "none" },
-    });
-    y += 0.08;
+    // No rule under the title and no edge stripe (WI-041): both read as
+    // AI-generated filler. The accent-coloured title and the whitespace
+    // below it carry the structure; the spacing is kept as it was.
+    y += titleH + 0.05 + 0.08;
   }
   if (subtitle) {
     const subH = estimateSubtitleHeight(subtitle, theme.subheading.fontSize, contentWidth);
-    slide.addText(subtitle, {
+    addTextBox(slide, subtitle, {
       x: contentLeft, y, w: contentWidth, h: subH,
       ...theme.subheading,
       fit: "shrink",
@@ -458,7 +453,7 @@ function renderToken(slide, tok, y, x, w, theme, slideMd) {
   const innerH = Math.max(0.4, h - GAP);
 
   if (tok.type === "paragraph") {
-    slide.addText(inlineToText(tok.tokens, theme), {
+    addTextBox(slide, inlineToText(tok.tokens, theme), {
       x, y, w, h: innerH, valign: "top", fit: "shrink", ...theme.body,
     });
     return y + h;
@@ -469,7 +464,7 @@ function renderToken(slide, tok, y, x, w, theme, slideMd) {
       text: listItemText(item),
       options: { bullet: bulletType, indentLevel: 0, paraSpaceAfter: 2 },
     }));
-    slide.addText(items, {
+    addTextBox(slide, items, {
       x, y, w, h: innerH, valign: "top",
       lineSpacingMultiple: 1.1, fit: "shrink",
       ...theme.body,
@@ -505,14 +500,14 @@ function renderToken(slide, tok, y, x, w, theme, slideMd) {
         line: { type: "solid", color: "E5E7EB", pt: 0.5 },
       });
       slide.addImage({ path: pngPath, x: imgX, y: imgY, w: finalW, h: finalH });
-      slide.addText("Diagram", {
+      addTextBox(slide, "Diagram", {
         x, y: y + boxH + 0.05, w, h: captionH,
         align: "center", ...theme.caption,
       });
       return y + h;
     }
     const note = `[mermaid — install @mermaid-js/mermaid-cli to render]\n${tok.text || ""}`;
-    slide.addText(note, {
+    addTextBox(slide, note, {
       x, y, w, h: innerH,
       fill: { color: theme.code.fill },
       fontFace: theme.code.fontFace, fontSize: theme.code.fontSize,
@@ -521,7 +516,7 @@ function renderToken(slide, tok, y, x, w, theme, slideMd) {
     return y + h;
   }
   if (tok.type === "code") {
-    slide.addText(tok.text || "", {
+    addTextBox(slide, tok.text || "", {
       x, y, w, h: innerH,
       fill: { color: theme.code.fill },
       fontFace: theme.code.fontFace, fontSize: theme.code.fontSize,
@@ -531,13 +526,10 @@ function renderToken(slide, tok, y, x, w, theme, slideMd) {
   }
   if (tok.type === "blockquote") {
     const txt = (tok.tokens || []).map(t => t.text || "").join(" ");
-    // Left accent line for quote
-    slide.addShape("rect", {
-      x, y, w: 0.04, h: innerH,
-      fill: { color: theme.accent }, line: { type: "none" },
-    });
-    slide.addText(txt, {
-      x: x + 0.2, y, w: w - 0.2, h: innerH,
+    // A tinted panel sets the quote apart, not a side stripe (WI-041).
+    addTextBox(slide, txt, {
+      x, y, w, h: innerH,
+      fill: { color: theme.quoteFill }, margin: 0.12,
       valign: "top", fit: "shrink", ...theme.quote,
     });
     return y + h;
@@ -753,7 +745,9 @@ async function main() {
     process.exit(1);
   }
 
-  await pres.writeFile({ fileName: args.output });
+  // WI-038: write parts only, without the ZIP folder entries JSZip adds.
+  const packed = await pres.write({ outputType: "nodebuffer" });
+  fs.writeFileSync(args.output, await withoutFolderEntries(packed));
   const summary = `Wrote ${rendered} slide${rendered === 1 ? "" : "s"} to ${args.output}`;
   const parts = [];
   if (paginated > 0) parts.push(`${paginated} source slide(s) auto-paginated`);

@@ -98,6 +98,11 @@ In scope (must replicate): everything under
 helpers/, shim/, tests/, schemas/README.md, schemas/fetch.sh,
 schemas/w3c/) plus `skills/docx/scripts/_soffice.py`.
 
+4-skill helpers (docx master → xlsx, pptx, pdf; `diff -q` each copy):
+`_errors.py`, `preview.py`, `_outside_links.py` (cuts external
+non-hyperlink relationships before LibreOffice draws a package, WI-037).
+docx → pptx only: `_zip_parts_only.js` (no ZIP folder entries, WI-038).
+
 Out of scope (docx-only, no replication): `skills/docx/scripts/docx_*.py`,
 `skills/docx/SKILL.md`, `skills/docx/references/`,
 `skills/docx/examples/`, `skills/docx/scripts/package.json`,
