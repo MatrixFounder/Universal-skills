@@ -30,7 +30,7 @@ print(ws["B2"].value)  # 42.0 if fresh, None if stale
 
 | Tool | Command | Notes |
 |---|---|---|
-| LibreOffice (this skill) | `python3 scripts/xlsx_recalc.py file.xlsx` | Headless `soffice --convert-to` round-trip with `OOXMLRecalcMode=0` seeded into a throw-away profile ("recalculate always on load"), then a self-verification pass. |
+| LibreOffice (this skill) | `python3 scripts/xlsx_recalc.py file.xlsx` | Headless `soffice --convert-to` of a **copy** with `OOXMLRecalcMode=0` seeded into a throw-away profile ("recalculate always on load"), a self-verification pass on the copy, then only the computed values are written into the original — see [What recalc writes](#what-recalc-writes). |
 | Microsoft Excel | Opening and saving the file in the desktop app | Not scriptable without COM/AppleScript. |
 | Gnumeric (`ssconvert`) | `ssconvert file.xlsx file.xlsx` | Another GPL CLI option; not as feature-complete as LibreOffice. |
 | `xlwings` (Python+Excel) | `xlwings.Book(path).save()` | Requires Excel installed; macOS + Windows only. |
@@ -106,10 +106,79 @@ space, punctuation, or begins with a digit, wrap it in single quotes:
 `='Sheet With Space'!A1` or `='Q1 2024'!B2`. `openpyxl` does not
 rewrite this for you — emit the quoted form from the start.
 
-## Interaction with tracked changes and merged cells
+## What recalc writes
 
-LibreOffice's recalc does not disturb tracked changes or merged
-ranges; `xlsx_recalc.py` performs a plain load-recalculate-save
-round-trip with no extra flags. Still, validate the file before and
-after with `office/validate.py` if the workbook is important — the
-structural checks are fast and catch accidental corruption.
+LibreOffice recalculates a **copy** in a temp directory. Only the
+values it computed go into your workbook: for each formula cell, the
+`<v>` element and the cell's `t` attribute. Every other byte of the
+worksheet parts, and every other part of the package, is copied
+unchanged — styles, charts, drawings, legacy and threaded comments,
+the person list, data validation, conditional formats, defined names.
+Cells of an array formula's range that the file has no `<c>` element
+for are added, with their value and no style. Every write goes through
+a temp file and `os.replace`, so a failed run leaves the destination
+as it was.
+
+Measured on 2026-11-28 (LibreOffice 26.2.4.2) on a workbook built by
+this skill — formulas, a defined name, a data validation, a data-bar
+format, a chart from `xlsx_add_chart.py` and a threaded comment from
+`xlsx_add_comment.py --threaded`: 16 of 17 package parts came back
+byte-identical; `xl/worksheets/sheet1.xml` differed only in the `<v>`
+of its 8 formula cells. Before this change (WI-035) the script replaced
+the workbook with LibreOffice's output, which deleted
+`xl/threadedComments1.xml` and `xl/persons/personList.xml` and
+rewrote the sheet (2 462 → 5 553 bytes), `styles.xml` and the chart.
+
+**`not_computed`.** Some formulas keep the value they held, and
+`--json` lists them under `not_computed` (the human output prints
+them too):
+
+- a formula that reads another workbook (`='[1]Returns Analysis'!$B$2`,
+  or a defined name that resolves to one). The `[1]` names a separate
+  file that is rarely present, so whatever LibreOffice computes for it
+  is not trusted. After an openpyxl save such a cell holds nothing
+  until Excel opens the file; read the original with `data_only=True`
+  for its number;
+- a formula LibreOffice evaluates to `#NAME?` — a function it lacks,
+  see the table below — while the file held a non-error value (Excel
+  computed it). Without a previous value, LibreOffice's `#NAME?` is
+  written and `--scan-errors` reports it.
+
+A formula that depends on a `not_computed` cell gets LibreOffice's
+value, usually `#NAME?`. `--scan-errors` reports that cell. Leave the
+formula as it is and tell the user that Excel will compute it.
+
+**Fallback.** The workbook is written as LibreOffice re-saved it — the
+pre-WI-035 behaviour, so threaded comments, slicers and other parts
+LibreOffice drops are lost — with a `Note:` on stderr and
+`"rewritten_by_libreoffice"` in `--json` output when the values cannot
+be spliced in: the input's macro-enabled state differs from the output
+extension (`.xlsm` → `.xlsx`, or `.xlsx` → `.xlsm`), a worksheet part is
+not UTF-8 or declares a DTD, or the package is Strict OOXML.
+
+Still validate the file before and after with `office/validate.py` if
+the workbook is important — the structural checks are fast.
+
+## Formulas LibreOffice evaluates differently (measured 2026-11-28)
+
+openpyxl writes the formula string into the XML **verbatim**, and Excel
+stores every post-2007 function name with a prefix (its UI hides it).
+All results below are from `xlsx_recalc.py` on LibreOffice 26.2.4.2,
+on formulas written by openpyxl 3.1.5 into cells with no cached value.
+
+| Formula as written | Result | Rule |
+|---|---|---|
+| `TEXTJOIN(…)`, `CONCAT(…)`, `IFS(…)`, `SWITCH(…)`, `MAXIFS(…)`, `MINIFS(…)`, `XLOOKUP(…)` — bare | `#NAME?` | Write the prefix: `_xlfn.TEXTJOIN`, `_xlfn.CONCAT`, `_xlfn.IFS`, `_xlfn.SWITCH`, `_xlfn.MAXIFS`, `_xlfn.MINIFS`, `_xlfn.XLOOKUP` — each evaluated correctly. |
+| `_xlfn.XLOOKUP`, `_xlfn.XMATCH`, `_xlfn.LET` (`_xlpm.` parameters), `_xlfn.TEXTBEFORE` | correct value | Usable on LibreOffice 26.2. Upstream (anthropics/skills) reports `#NAME?` for them on an older LibreOffice — not measured here; Excel 2019 and earlier lack them. |
+| `_xlfn._xlws.SORT`, `_xlfn.UNIQUE`, `_xlfn._xlws.FILTER`, `_xlfn.SEQUENCE`, `_xlfn.TEXTSPLIT`, `_xlfn.VSTACK`, `_xlfn.TAKE` | first element only | These spill. openpyxl writes no spill metadata, so only the formula's own cell gets a value (`SORT(B1:B4)` → `1` in D1, D2:D4 stay empty) and `--scan-errors` reports nothing. Sort, filter and de-duplicate in Python, or use `INDEX`/`MATCH`. |
+| `_xlfn.REGEXTEST`, `_xlfn.GROUPBY`, `_xlfn.PERCENTOF`, `_xlfn.TRIMRANGE`, `_xlfn.IMAGE`, `_xlfn.ARRAYTOTEXT` | `#NAME?` | LibreOffice 26.2 lacks them. In a file Excel computed, recalc keeps their values as `not_computed`. |
+| `_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(2)` | `#VALUE!` | Immediately invoked LAMBDA is not evaluated. |
+| `SUM(B1:B4` — missing `)` | computes `11`, **no error** | LibreOffice closes the bracket; the malformed formula stays in the file as written, and Excel may offer to repair it. Count the brackets yourself. |
+| `ROUND(B1)` — too few arguments | computes `3`, no error | Same: Excel rejects what LibreOffice accepts. |
+
+Prefer Excel-2007-era functions (`SUMIFS`, `INDEX`, `MATCH`,
+`IFERROR`, `SUMPRODUCT`) when the file must compute the same
+everywhere. A green recalc proves that the formulas *evaluate*, not
+that they are *right*: an off-by-one range yields a clean file with
+wrong numbers, so check two or three cells by hand before building out
+a grid.

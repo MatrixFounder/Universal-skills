@@ -26,6 +26,7 @@ import _venv_bootstrap  # noqa: E402  (replicated per CLAUDE.md §2)
 _venv_bootstrap.reexec_into_venv(requires=("lxml",), _file=__file__)
 
 import argparse
+import shlex
 import sys
 import zipfile
 from pathlib import Path
@@ -89,6 +90,44 @@ def _check_package_structure(
     except (zipfile.BadZipFile, OSError):
         return []
     return leaks
+
+
+def _folder_entries(path: Path) -> list[str]:
+    """Return the names of ZIP folder entries (`word/`, `_rels/`, …).
+
+    An OPC package consists of parts; Office writes no folder entries, but
+    JSZip-based writers (docx-js, pptxgenjs) add one per folder (WI-038).
+    A non-ZIP / corrupt file is the per-format validator's job, not ours.
+    """
+    try:
+        with zipfile.ZipFile(str(path), "r") as zf:
+            return [info.filename for info in zf.infolist() if info.is_dir()]
+    except (zipfile.BadZipFile, OSError):
+        return []
+
+
+# Upper bound of one printed finding. Long enough for an XSD message or a
+# quoted paragraph, short enough that one finding cannot flood the report.
+_MAX_LINE = 1000
+
+
+def _one_line(text: str, limit: int = _MAX_LINE) -> str:
+    """Render a finding as exactly one line (WI-042).
+
+    Findings quote strings from the package — member names, XML parser
+    messages — which are untrusted. Every non-printable character (newline,
+    carriage return, ANSI escape, bidi override) is replaced by its escape,
+    so it is shown instead of acting on the report. Printable non-ASCII text
+    such as a Cyrillic file name is kept; the human channel already degrades
+    it for a narrow locale.
+    """
+    out = "".join(
+        c if c.isprintable() else c.encode("unicode_escape").decode("ascii")
+        for c in text
+    )
+    if len(out) > limit:
+        out = f"{out[:limit]}... (+{len(out) - limit} chars)"
+    return out
 
 
 def _resolve_schemas_dir(cli_value: Path | None) -> Path | None:
@@ -158,6 +197,16 @@ def main(argv: list[str] | None = None) -> int:
             "(not under any allowed prefix; likely scratch-file leak)"
         )
 
+    folders = _folder_entries(args.input)
+    if folders:
+        count = "1 ZIP folder entry" if len(folders) == 1 else f"{len(folders)} ZIP folder entries"
+        shown = ", ".join(repr(f) for f in folders[:3]) + (", ..." if len(folders) > 3 else "")
+        report.warnings.append(
+            f"{count} ({shown}): Office writes none, and Word opened through a cloud "
+            f"co-editing service may refuse the file. Remove them: "
+            f"zip -d {shlex.quote(str(args.input))} '*/'"
+        )
+
     if args.compare_to is not None:
         if ext != ".docx":
             print(f"--compare-to only supports .docx (got {ext})", file=sys.stderr)
@@ -185,10 +234,12 @@ def main(argv: list[str] | None = None) -> int:
         # carrying a scratch file with a non-ASCII name was enough to kill the
         # whole report under LC_ALL=C — measured rc 1 and 0 bytes where UTF-8
         # gives rc 0 and a 119-byte WARN. See docs/issues/human-cli-output-locale-class.md.
+        # `_one_line`: those names are untrusted, so a newline or an escape
+        # sequence in one must not start, overwrite or hide a report line (WI-042).
         for err in report.errors:
-            print(f"ERROR: {err}")
+            print(f"ERROR: {_one_line(err)}")
         for warn in report.warnings:
-            print(f"WARN:  {warn}")
+            print(f"WARN:  {_one_line(warn)}")
         if report.ok and not report.warnings:
             print("OK")
 

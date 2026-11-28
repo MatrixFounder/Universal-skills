@@ -47,6 +47,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont  # type: ignore
 
 from _errors import add_json_errors_argument, install_human_channel, report_error, write_path_stdout
+from _outside_links import without_outside_links
 
 
 SUPPORTED_OOXML = frozenset({".docx", ".xlsx", ".pptx",
@@ -83,7 +84,11 @@ def _convert_via_soffice(src: Path, out_dir: Path, *, timeout: int) -> Path:
             "Debian/Ubuntu `apt install libreoffice`."
         )
     out_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="preview-soffice-") as profile:
+    with tempfile.TemporaryDirectory(prefix="preview-soffice-") as profile, \
+            tempfile.TemporaryDirectory(prefix="preview-input-") as inputs:
+        # WI-037: drawing loads external relationship targets (local files,
+        # http, UNC). Render a same-named copy whose outside links are cut.
+        drawable = without_outside_links(src, Path(inputs))
         env = os.environ.copy()
         env.setdefault("SAL_USE_VCLPLUGIN", "svp")
         cmd = [
@@ -95,7 +100,7 @@ def _convert_via_soffice(src: Path, out_dir: Path, *, timeout: int) -> Path:
             f"-env:UserInstallation={Path(profile).as_uri()}",
             "--convert-to", "pdf",
             "--outdir", str(out_dir),
-            str(src),
+            str(drawable),
         ]
         try:
             subprocess.run(cmd, env=env, capture_output=True, text=True,

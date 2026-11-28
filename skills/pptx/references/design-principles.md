@@ -35,6 +35,7 @@ contrast ratios.
 | Muted text | `6B7280` (slate) |
 | Accent | `2563EB` (blue 600) |
 | Accent light (highlights) | `DBEAFE` (blue 100) |
+| Quote panel (`quoteFill`) | `EFF6FF` (blue 50) — quote text `2563EB` on it is 4.75:1 |
 | Code block fill | `F3F4F6` (gray 100) |
 
 The contrast ratio between the charcoal foreground and white
@@ -61,15 +62,18 @@ before shipping.
 - Always provide alt text. `md2pptx.js` takes it from the Markdown
   `![alt](path)` syntax.
 
-## Accent-bar overlays on rounded shapes
+## No decorative bars or stripes
 
-A common motif is a thin vertical accent bar along the left edge of
-a card. If the underlying card is a `ROUNDED_RECTANGLE`, do NOT lay
-a rectangular accent bar on top — the square accent over rounded
-corners leaves jagged exposed pixels where the two geometries
-disagree. Either switch the card to a plain `RECTANGLE` and keep the
-rectangular accent, or clip the accent so it follows the rounded
-corner. The simplest rule: an accent-bar overlay demands `RECTANGLE`, never `ROUNDED_RECTANGLE`.
+Do not draw accent lines under titles, stripes down a slide edge,
+header or footer bars spanning the slide width, or a thin stripe
+along one edge of a card or quote. These decorations read as
+AI-generated filler (the guidance Anthropic's pptx skill adopted in
+November 2026), and `md2pptx.js` / `outline2pptx.js` no longer draw
+them (WI-041). To set an element apart, use whitespace, the accent
+colour on the title text, a subtle background tint (`EFF6FF`, as the
+quote panel does), a drop shadow, or an icon. The pptx test
+`tests/test_pptx_writer_package.py` fails on any text-less rectangle
+thinner than 0.25 in.
 
 ## When in doubt, remove
 

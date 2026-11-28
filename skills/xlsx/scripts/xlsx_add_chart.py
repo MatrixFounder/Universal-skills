@@ -87,6 +87,25 @@ def _first_cell_is_text(ws, col: int, row: int) -> bool:
     return True
 
 
+def _state_excel_defaults(chart, chart_type: str) -> None:
+    """Write out what Excel would otherwise default (WI-039).
+
+    openpyxl 3.1 leaves out `<c:delete val="0"/>` on the axes,
+    `<c:roundedCorners val="0"/>` and `<c:overlay val="0"/>`. Excel then
+    hides the axes, rounds the chart frame and may draw the legend or
+    the title over the plot. LibreOffice ignores the omissions, so the
+    preview never shows them.
+    """
+    chart.roundedCorners = False
+    if chart.legend is not None:
+        chart.legend.overlay = False
+    if chart.title is not None:
+        chart.title.overlay = False
+    if chart_type in ("bar", "line"):
+        chart.x_axis.delete = False
+        chart.y_axis.delete = False
+
+
 def add_chart(
     input_path: Path,
     output_path: Path,
@@ -150,6 +169,8 @@ def add_chart(
             anchor_cell_str = f"{get_column_letter(target_col)}{data_min_row}"
         else:
             anchor_cell_str = f"A{data_max_row + 2}"
+
+    _state_excel_defaults(chart, chart_type)
 
     # openpyxl wants the anchor as a cell reference string, e.g. "F2".
     ws.add_chart(chart, anchor_cell_str)

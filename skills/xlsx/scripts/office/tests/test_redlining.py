@@ -248,5 +248,113 @@ class TestRedlining(unittest.TestCase):
         )
 
 
+_A = 'w:author="Alice" w:date="2026-04-24T09:00:00Z"'
+
+
+def _mark(kind: str, id_: int) -> str:
+    """A paragraph-mark revision: <w:pPr><w:rPr><w:KIND/></w:rPr></w:pPr>."""
+    return f'<w:pPr><w:rPr><w:{kind} w:id="{id_}" {_A}/></w:rPr></w:pPr>'
+
+
+def _wrap(kind: str, text: str, id_: int) -> str:
+    """Runs inside a run-level revision container (ins / moveFrom / moveTo)."""
+    return (f'<w:{kind} w:id="{id_}" {_A}>'
+            f'<w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:{kind}>')
+
+
+class TestRedliningParagraphMarksAndMoves(unittest.TestCase):
+    """WI-036: correctly tracked edits that change the paragraph structure.
+
+    Each tracked case is paired with a control: the same document plus one
+    untracked edit, which must still fail.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        import tempfile
+        cls.tmp = Path(tempfile.mkdtemp(prefix="redline-wi036-"))
+
+    ORIGINAL = _p(_r("Alpha paragraph.")) + _p(_r("Beta paragraph.")) + _p(_r("Gamma paragraph."))
+
+    def _check(self, name: str, edited_body: str):
+        orig = _build_docx(self.tmp / f"{name}-orig.docx", self.ORIGINAL)
+        edit = _build_docx(self.tmp / f"{name}-edit.docx", edited_body)
+        return RedliningValidator().compare(orig, edit)
+
+    def _assert_passes(self, name: str, edited_body: str) -> None:
+        rep = self._check(name, edited_body)
+        self.assertTrue(rep.ok, f"{name}: expected no errors, got: {rep.errors}")
+
+    def _assert_fails(self, name: str, edited_body: str) -> None:
+        rep = self._check(name, edited_body)
+        self.assertFalse(rep.ok, f"{name}: expected the untracked edit to be reported")
+
+    # A new paragraph whose own mark and runs are inserted.
+    NEW_PARAGRAPH = "<w:p>" + _mark("ins", 1) + _wrap("ins", "Inserted paragraph.", 2) + "</w:p>"
+
+    def test_tracked_new_paragraph_passes(self) -> None:
+        body = (_p(_r("Alpha paragraph.")) + self.NEW_PARAGRAPH
+                + _p(_r("Beta paragraph.")) + _p(_r("Gamma paragraph.")))
+        self._assert_passes("newpara", body)
+
+    def test_tracked_new_paragraph_with_untracked_edit_fails(self) -> None:
+        body = (_p(_r("Alpha paragraph.")) + self.NEW_PARAGRAPH
+                + _p(_r("Beta CHANGED.")) + _p(_r("Gamma paragraph.")))
+        self._assert_fails("newpara-ctl", body)
+
+    def test_tracked_new_paragraph_word_form_passes(self) -> None:
+        """Enter pressed at the end of Alpha: Word marks ALPHA's mark as
+        inserted and the new paragraph's runs, while the new paragraph ends
+        with Alpha's original mark."""
+        body = ("<w:p>" + _mark("ins", 1) + _r("Alpha paragraph.") + "</w:p>"
+                + "<w:p>" + _wrap("ins", "Inserted paragraph.", 2) + "</w:p>"
+                + _p(_r("Beta paragraph.")) + _p(_r("Gamma paragraph.")))
+        self._assert_passes("newpara-word", body)
+
+    def test_tracked_paragraph_split_passes(self) -> None:
+        body = ("<w:p>" + _mark("ins", 1) + _r("Alpha ") + "</w:p>"
+                + _p(_r("paragraph.")) + _p(_r("Beta paragraph.")) + _p(_r("Gamma paragraph.")))
+        self._assert_passes("split", body)
+
+    def test_untracked_paragraph_split_fails(self) -> None:
+        body = (_p(_r("Alpha ")) + _p(_r("paragraph."))
+                + _p(_r("Beta paragraph.")) + _p(_r("Gamma paragraph.")))
+        self._assert_fails("split-ctl", body)
+
+    def test_tracked_paragraph_deletion_passes(self) -> None:
+        deleted_beta = (
+            '<w:p><w:pPr><w:rPr><w:del w:id="1" ' + _A + '/></w:rPr></w:pPr>'
+            + _del("Beta paragraph.", id_=2) + "</w:p>"
+        )
+        body = _p(_r("Alpha paragraph.")) + deleted_beta + _p(_r("Gamma paragraph."))
+        self._assert_passes("delpara", body)
+
+    # Gamma moved to the top with Word's move tracking.
+    MOVE_TO = ("<w:p>" + _mark("moveTo", 10)
+               + f'<w:moveToRangeStart w:id="11" w:name="move1" {_A}/>'
+               + _wrap("moveTo", "Gamma paragraph.", 12)
+               + '<w:moveToRangeEnd w:id="11"/></w:p>')
+    MOVE_FROM = ("<w:p>" + _mark("moveFrom", 13)
+                 + f'<w:moveFromRangeStart w:id="14" w:name="move1" {_A}/>'
+                 + _wrap("moveFrom", "Gamma paragraph.", 15)
+                 + '<w:moveFromRangeEnd w:id="14"/></w:p>')
+
+    def test_tracked_native_move_passes(self) -> None:
+        body = self.MOVE_TO + _p(_r("Alpha paragraph.")) + _p(_r("Beta paragraph.")) + self.MOVE_FROM
+        self._assert_passes("move", body)
+
+    def test_tracked_native_move_with_untracked_edit_fails(self) -> None:
+        body = self.MOVE_TO + _p(_r("Alpha CHANGED.")) + _p(_r("Beta paragraph.")) + self.MOVE_FROM
+        self._assert_fails("move-ctl", body)
+
+    def test_move_containers_count_for_author_coverage(self) -> None:
+        body = (self.MOVE_TO.replace(_A, 'w:date="2026-04-24T09:00:00Z"')
+                + _p(_r("Alpha paragraph.")) + _p(_r("Beta paragraph."))
+                + self.MOVE_FROM.replace(_A, 'w:date="2026-04-24T09:00:00Z"'))
+        rep = self._check("move-author", body)
+        self.assertTrue(any("no w:author" in w for w in rep.warnings),
+                        f"Expected missing-author warning, got: {rep.warnings}")
+
+
 if __name__ == "__main__":
     unittest.main()

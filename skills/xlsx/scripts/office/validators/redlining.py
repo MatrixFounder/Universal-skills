@@ -7,10 +7,17 @@ text change between them is properly wrapped in `<w:ins>` or `<w:del>`.
 
 Coverage
 --------
-Scans the main body, headers, and footers. Text boxes (content nested
-inside `<w:drawing>/<wp:txbxContent>`) are compared ONCE — the outer
-placeholder paragraph is skipped to avoid double-counting edits made
-inside a drawing.
+Scans the main body, headers, footers, footnotes and endnotes. Text boxes
+(content nested inside `<w:drawing>/<wp:txbxContent>`) are compared ONCE —
+the outer placeholder paragraph is skipped to avoid double-counting edits
+made inside a drawing.
+
+Tracked changes that alter the paragraph structure are understood (WI-036):
+a paragraph whose mark is inserted (`w:pPr/w:rPr/w:ins` or `w:moveTo`) is
+joined onto the next paragraph of the same part in the original view, so a
+tracked new paragraph or a tracked split compares equal to the original.
+Word's move tracking counts as tracked: `w:moveFrom` text belongs to the
+original only, `w:moveTo` text to the edited view only.
 
 Typical failure modes caught:
 
@@ -81,9 +88,17 @@ class ExtractedParagraph:
     has_insertions: bool
     has_deletions: bool
     authors: set[str]
+    # The paragraph's mark is a tracked insertion (`w:pPr/w:rPr/w:ins` or
+    # `w:moveTo`): the paragraph did not end here in the original, so the
+    # original view joins its text onto the next paragraph's (WI-036).
+    mark_inserted: bool = False
+    # Original-view text carried in from preceding paragraphs whose mark was
+    # inserted. Kept apart from `original`, which the false-positive deletion
+    # check reads as this paragraph's own text.
+    carry_in: str = ""
 
     def as_original(self) -> str:
-        return _normalise(self.original)
+        return _normalise(self.carry_in + self.original)
 
     def as_edited(self) -> str:
         return _normalise(self.edited)
@@ -112,11 +127,54 @@ def _has_drawing_ancestor(p: etree._Element) -> bool:
     return False
 
 
+# Run-level revision containers, by the view their text belongs to. A move
+# is a deletion at the source (`w:moveFrom`, text still in `w:t`) plus an
+# insertion at the destination (`w:moveTo`), both tracked.
+_INSERTED_TAGS = (f"{_W}ins", f"{_W}moveTo")
+_DELETED_TAGS = (f"{_W}del", f"{_W}moveFrom")
+_REVISION_TAGS = _INSERTED_TAGS + _DELETED_TAGS
+
+
+def _mark_inserted(p: etree._Element) -> bool:
+    """True when the paragraph mark itself is a tracked insertion."""
+    rpr = p.find(f"{_W}pPr/{_W}rPr")
+    return rpr is not None and any(child.tag in _INSERTED_TAGS for child in rpr)
+
+
+def _join_inserted_marks(paragraphs: list[ExtractedParagraph]) -> list[ExtractedParagraph]:
+    """Return the paragraphs of the ORIGINAL view of one part.
+
+    A paragraph whose mark was inserted did not end there in the original:
+    its original text (empty for a wholly inserted paragraph) is carried onto
+    the next paragraph and it drops out of the view. A trailing carry with no
+    paragraph after it stays a line of its own only when it has text.
+    """
+    out: list[ExtractedParagraph] = []
+    carry = ""
+    for para in paragraphs:
+        para.carry_in = carry
+        if para.mark_inserted:
+            carry = para.carry_in + para.original
+            continue
+        carry = ""
+        out.append(para)
+    if _normalise(carry):
+        out.append(ExtractedParagraph(
+            original=carry, edited="", has_insertions=False,
+            has_deletions=False, authors=set(),
+        ))
+    return out
+
+
 def _extract_from_xml(xml_bytes: bytes) -> list[ExtractedParagraph]:
     """Parse any WordprocessingML part (body, header, footer) and
     reconstruct original/edited text per paragraph, preserving run
     order. Paragraphs inside `<w:drawing>` are skipped (counted once
-    via their outer container)."""
+    via their outer container).
+
+    Every paragraph is returned, including those whose mark was inserted
+    (`mark_inserted`); `_join_inserted_marks` turns the list into the
+    original view."""
     root = etree.fromstring(xml_bytes, _safe_parser())
     result: list[ExtractedParagraph] = []
 
@@ -131,8 +189,8 @@ def _extract_from_xml(xml_bytes: bytes) -> list[ExtractedParagraph]:
         authors: set[str] = set()
 
         for el in p.iter():
-            if el.tag in (f"{_W}ins", f"{_W}del"):
-                if el.tag == f"{_W}ins":
+            if el.tag in _REVISION_TAGS:
+                if el.tag in _INSERTED_TAGS:
                     has_ins = True
                 else:
                     has_del = True
@@ -167,19 +225,22 @@ def _extract_from_xml(xml_bytes: bytes) -> list[ExtractedParagraph]:
             has_insertions=has_ins,
             has_deletions=has_del,
             authors=authors,
+            mark_inserted=_mark_inserted(p),
         ))
     return result
 
 
 def _ancestor_state(elem: etree._Element) -> str:
-    """Walk up the parent chain, return 'ins', 'del', 'both', or 'none'."""
+    """Walk up the parent chain, return 'ins', 'del', 'both', or 'none'.
+
+    `w:moveTo` counts as an insertion and `w:moveFrom` as a deletion."""
     in_ins = False
     in_del = False
     cur = elem.getparent()
     while cur is not None:
-        if cur.tag == f"{_W}ins":
+        if cur.tag in _INSERTED_TAGS:
             in_ins = True
-        elif cur.tag == f"{_W}del":
+        elif cur.tag in _DELETED_TAGS:
             in_del = True
         cur = cur.getparent()
     if in_ins and in_del:
@@ -217,7 +278,8 @@ def _extract_from_docx(path: Path) -> list[ExtractedParagraph]:
         names = ["word/document.xml"] + [n for n in names if n != "word/document.xml"]
         for name in names:
             try:
-                paragraphs.extend(_extract_from_xml(z.read(name)))
+                # Join per part: a paragraph never continues into another part.
+                paragraphs.extend(_join_inserted_marks(_extract_from_xml(z.read(name))))
             except etree.XMLSyntaxError:
                 continue
     return paragraphs
@@ -269,6 +331,7 @@ class RedliningValidator(BaseSchemaValidator):
 
         # Author coverage across the whole edited document — body, headers, footers.
         missing_author = 0
+        revisions_seen = 0
         all_authors: set[str] = set()
         with zipfile.ZipFile(str(edited_path)) as z:
             for name in z.namelist():
@@ -279,7 +342,8 @@ class RedliningValidator(BaseSchemaValidator):
                 except etree.XMLSyntaxError:
                     continue
                 for el in doc.iter():
-                    if el.tag in (f"{_W}ins", f"{_W}del"):
+                    if el.tag in _REVISION_TAGS:
+                        revisions_seen += 1
                         author = el.get(f"{_W}author")
                         if not author or not author.strip():
                             missing_author += 1
@@ -289,7 +353,7 @@ class RedliningValidator(BaseSchemaValidator):
             report.warnings.append(
                 f"{missing_author} tracked-change element(s) have no w:author attribute"
             )
-        if not all_authors and any(p.has_insertions or p.has_deletions for p in edit_paragraphs):
+        if not all_authors and revisions_seen:
             report.warnings.append(
                 "Tracked changes are present but no distinct authors recorded"
             )

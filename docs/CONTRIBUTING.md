@@ -136,6 +136,16 @@ done
 - `office/schemas/README.md` and `office/schemas/fetch.sh` (NOT the
   `ecma-376/`, `microsoft/` contents — those are gitignored)
 
+### Cross-skill helpers outside `office/`
+
+docx is the master for these too; copy and `diff -q` every copy:
+
+- 4 skills (docx → xlsx, pptx, pdf): `_errors.py`, `preview.py`,
+  `_outside_links.py` (render without loading a package's external
+  links, WI-037).
+- 3 OOXML skills (docx → xlsx, pptx): `office_passwd.py`.
+- docx → pptx: `_zip_parts_only.js` (no ZIP folder entries, WI-038).
+
 ### What does NOT trigger replication
 
 - Changes inside `skills/docx/scripts/docx_*.py` (skill-specific scripts)

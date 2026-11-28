@@ -26,6 +26,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { withoutFolderEntries } = require("./_zip_parts_only");
 
 const SCRIPT_DIR = __dirname;
 
@@ -130,20 +131,21 @@ function parseOutline(md) {
   return slides;
 }
 
+// Every free text shape is a text box (`txBox="1"`): without the flag screen
+// readers announce it as a graphic (WI-041). No visual change.
+function addTextBox(slide, text, options) {
+  return slide.addText(text, { ...options, isTextBox: true });
+}
+
 function makeTitleSlide(pres, theme, slide, title) {
   slide.background = { color: theme.bg };
-  slide.addText(title, {
+  addTextBox(slide, title, {
     x: 0.6, y: 2.4, w: 8.8, h: 1.5,
     fontFace: theme.heading.fontFace,
     fontSize: theme.heading.fontSize + 8,
     color: theme.heading.color,
     bold: theme.heading.bold,
     align: "center", valign: "middle",
-  });
-  // Accent stripe — visual cue this is a title, not a content slide
-  slide.addShape(pres.ShapeType.rect, {
-    x: 4.5, y: 4.0, w: 1.0, h: 0.05,
-    fill: { color: theme.accent }, line: { type: "none" },
   });
 }
 
@@ -166,12 +168,8 @@ function bulletToTextItem(bullet, theme) {
 
 function makeContentSlide(pres, theme, slide, title, bullets) {
   slide.background = { color: theme.bg };
-  // Accent stripe at top
-  slide.addShape(pres.ShapeType.rect, {
-    x: 0, y: 0, w: 10, h: 0.08,
-    fill: { color: theme.accent }, line: { type: "none" },
-  });
-  slide.addText(title, {
+  // No header bar or title rule (WI-041): they read as AI-generated filler.
+  addTextBox(slide, title, {
     x: 0.5, y: 0.3, w: 9.0, h: 0.7,
     fontFace: theme.heading.fontFace,
     fontSize: theme.heading.fontSize,
@@ -186,7 +184,7 @@ function makeContentSlide(pres, theme, slide, title, bullets) {
     : [{ text: "TODO: add content",
          options: { bullet: true, color: theme.muted, italic: true } }];
 
-  slide.addText(items, {
+  addTextBox(slide, items, {
     x: 0.6, y: 1.2, w: 8.8, h: 5.5,
     fontFace: theme.body.fontFace,
     fontSize: theme.body.fontSize,
@@ -231,7 +229,9 @@ async function main() {
     }
   }
 
-  await pres.writeFile({ fileName: args.output });
+  // WI-038: write parts only, without the ZIP folder entries JSZip adds.
+  const packed = await pres.write({ outputType: "nodebuffer" });
+  fs.writeFileSync(args.output, await withoutFolderEntries(packed));
   console.log(JSON.stringify({
     slides: slidesData.length,
     title_slides: slidesData.filter(s => s.kind === "title").length,
