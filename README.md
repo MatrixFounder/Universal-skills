@@ -97,7 +97,7 @@ Available plugins (by category):
 
 | Category | Plugins |
 | :--- | :--- |
-| `office` | `docx`, `xlsx`, `pptx`, `pdf`, `html`, `marp-slide` |
+| `office` | `docx`, `xlsx`, `pptx`, `pdf`, `vsdx`, `html`, `marp-slide` |
 | `meta` | `skill-creator`, `skill-validator`, `skill-enhancer`, `skill-auto-improve` |
 | `verification` | `vdd-adversarial`, `vdd-sarcastic` |
 | `content` | `post-writing`, `text-humanizer`, `summarizing-meetings`, `transcript-fetcher` |
@@ -187,6 +187,8 @@ specific repo.
 > **Proprietary — All Rights Reserved.** Effective 2026-04-25, the
 > four office skills (`docx` / `xlsx` / `pptx` / `pdf`) are licensed
 > under their per-skill `LICENSE` (e.g. [skills/docx/LICENSE](skills/docx/LICENSE)).
+> The fifth, `vsdx` (added 2026-12-09), carries the same `LICENSE`
+> from its first version.
 > Source is available for audit and code review only; **any use,
 > execution, copying, modification, or distribution requires prior
 > written permission**. For licensing inquiries:
@@ -207,6 +209,7 @@ attribution is preserved in
 | **[xlsx](skills/xlsx/SKILL.md)** | CSV → styled `.xlsx` (bold header, frozen row, auto-filter, leading-zero preservation), force formula recalculation via LibreOffice, scan for `#REF!`/`#DIV/0!` errors, attach bar/line/pie **charts** to a range (`xlsx_add_chart.py`). | 2 |
 | **[pptx](skills/pptx/SKILL.md)** | Markdown → PPTX (built-in pptxgenjs renderer with auto-pagination, mermaid diagrams via bundled Cyrillic-capable config, accent stripes — OR `--via-marp` delegation to marp-slide for editorial polish), **`pptx2md.py`** (PPTX → structured Markdown: per-slide sections, GFM tables, sidecar images with sha1-dedup, speaker notes, **opt-in per-image `--ocr`** via system tesseract, plus opt-in **`--ocr-denoise`** to filter noise from decorative images), **`outline2pptx.js`** (heading-only outline → slide skeleton with TODO placeholders), pptx → PDF, slide thumbnail grids, **`pptx_clean.py`** to drop orphan slides/media after manual editing. | 2 |
 | **[pdf](skills/pdf/SKILL.md)** | Markdown → PDF (weasyprint, with optional ```mermaid → PNG via `mmdc` and bundled Cyrillic-capable `mermaid-config.json`), PDF merge / split (by ranges, per-page, fixed chunks), AcroForm form **fill / inspect / flatten** (`pdf_fill_form.py`), TOC bookmarks preserved. | 2 |
+| **[vsdx](skills/vsdx/SKILL.md)** | **Visio → citable context.** `vsdx2md.py` reads `.vsdx`/`.vsdm` with the standard library — masters, style sheets, the theme (themed arrowheads included), glue and geometry — and emits a ≤30-line passport plus per-page tables of elements (`#ID`, master, text, lane/phase/container, Shape Data, hyperlinks), links (direction, label, style) and containers, as Markdown or JSON (`vsdx2md/1`). **Defect warnings**: dangling ends, ends attached by position, decisions with one branch, unreachable or isolated steps, unread images/OLE objects. `vsdx_fragment.py` renders the area around chosen shapes as an outlined PNG. Binary `.vsd` and protected files exit 3; hostile packages (DOCTYPE, UTF-16, size bombs) exit 1. | 2 |
 | **[html](skills/html/SKILL.md)** (formerly `html2md`) | **Web/HTML → Markdown** web-clipper + universal agent step. Input: a live **URL** or a saved `.html`/`.mhtml`/`.webarchive`. Hybrid Python+Node reusing the docx **turndown** core + pdf **`web_clean`** cleaner (two-master, fork-free). html-owned conversion for doc-site SPAs (GitBook/Mintlify/Fern): **ARIA-role → GFM tables**, chrome/empty-heading tidy, multi-line-link collapse, **arXiv/LaTeXML `ltx_listing` → fenced code**, and `data:`-URI blob stripping. YAML frontmatter, **image download** (default on, `<base href>`-aware, sha1-deduped `_attachments/`, `--max-images`), **dual-output** (`<slug>.md` + `.reader.md`), `--stdout` + `--json-errors`. Lite (`httpx`+`trafilatura`) fetch with per-hop **SSRF** guard + **PDF/binary** rejection; opt-in Chrome (`--with-chrome`) for JS pages. **Resilient fallback ladder** (`--engine lite\|chrome\|auto\|jina\|remote`): `auto` local-first with remote last-resort, `jina`/`remote` remote-first with automatic local fallback — a Jina outage never kills a run (one typed `all_engines_failed` only when every tier is exhausted). **Vendor-agnostic remote reader** (`HTML_READER_URL`/`_PROVIDERS` → self-hosted Jina or any reader; `--no-remote` kill-switch; private targets never sent externally). **Web search** (`--search "QUERY"`, s.jina.ai default, per-result fallback). `--remote-format markdown` (trust the reader's Markdown) + `--target-selector`. **Authenticated (login-gated) Chrome**: replay a **human-minted** session (`html login URL --save-state s.json` → `--chrome-storage-state`/`--chrome-cookies-file`/`--chrome-user-data-dir`) to read X Articles/threads, paywalled, or private pages; `--chrome-scroll` for lazy replies. The Chrome tier is **SSRF-gated** (private + off-target-public redirects refused, non-public sub-resources aborted); `storage_state` is server-deployable (read-only, concurrency-safe); secrets file/env-only (0600). Auth is **opt-in** — with none set, behaviour is unchanged. Committed regression **battery**. | 2 |
 
 The three OOXML skills (docx/xlsx/pptx) share an identical
@@ -344,10 +347,10 @@ This repository uses a **split licensing model**:
 | Scope | License | Source of truth |
 | :--- | :--- | :--- |
 | Repository root and all skills **except** the proprietary office skills | Apache-2.0 | [LICENSE](LICENSE) |
-| `skills/docx/`, `skills/xlsx/`, `skills/pptx/`, `skills/pdf/` (effective **2026-04-25**), and `skills/html/` (derived work embedding docx/pdf code) | **Proprietary — All Rights Reserved** | [skills/docx/LICENSE](skills/docx/LICENSE), [skills/xlsx/LICENSE](skills/xlsx/LICENSE), [skills/pptx/LICENSE](skills/pptx/LICENSE), [skills/pdf/LICENSE](skills/pdf/LICENSE), [skills/html/LICENSE](skills/html/LICENSE) |
+| `skills/docx/`, `skills/xlsx/`, `skills/pptx/`, `skills/pdf/` (effective **2026-04-25**), `skills/vsdx/` (added 2026-12-09), and `skills/html/` (derived work embedding docx/pdf code) | **Proprietary — All Rights Reserved** | [skills/docx/LICENSE](skills/docx/LICENSE), [skills/xlsx/LICENSE](skills/xlsx/LICENSE), [skills/pptx/LICENSE](skills/pptx/LICENSE), [skills/pdf/LICENSE](skills/pdf/LICENSE), [skills/vsdx/LICENSE](skills/vsdx/LICENSE), [skills/html/LICENSE](skills/html/LICENSE) |
 | Third-party components used by any skill (XSD schemas, pip/npm runtime deps, external CLI tools) | Their original licenses, unchanged | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) + per-skill `NOTICE` |
 
-**For the office skills (`docx` / `xlsx` / `pptx` / `pdf`):** the
+**For the office skills (`docx` / `xlsx` / `pptx` / `pdf` / `vsdx`):** the
 source is published for audit, security review, and personal study
 only. Any **use, execution, integration, copying, modification, or
 redistribution** — commercial or non-commercial — requires prior

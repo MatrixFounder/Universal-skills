@@ -1,0 +1,3 @@
+# vsdx2md.py needs none of these: it runs on the standard library.
+# vsdx_fragment.py and preview.py need Pillow (and LibreOffice + Poppler on the host).
+Pillow>=13.0.0  # current stable, checked 2026-12-09

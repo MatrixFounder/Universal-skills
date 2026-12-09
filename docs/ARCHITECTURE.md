@@ -126,6 +126,7 @@ chunk where one exists, otherwise to the skill's own `SKILL.md` / `references/`.
 | **pptx** | Markdown/outline→PPTX, PPTX→Markdown (+OCR), thumbnails, clean, pptx→pdf | [arch-013](architectures/architecture-013-pptx-skill.md) |
 | **pdf** | Markdown/HTML→PDF, PDF→Markdown, OCR, merge/split, AcroForm fill, watermark, outline | [arch-012](architectures/architecture-012-pdf-skill.md) |
 | **html** | Web/HTML→Markdown clipper + agent step (derived from docx+pdf) | [arch-014](architectures/architecture-014-html-skill.md) |
+| **vsdx** | Visio .vsdx→citable Markdown/JSON graph, defect warnings, picture fragments | [arch-017](architectures/architecture-017-vsdx-skill.md) |
 | *(shared core)* | OOXML unpack/pack/validate, LibreOffice wrapper, encryption, replication | [arch-010](architectures/architecture-010-office-shared-core.md) |
 
 ### 3.2. Knowledge / Obsidian skills (Apache-2.0)
@@ -179,6 +180,7 @@ tests green, `validate_skill` exit 0 at merge time).
 | [012](architectures/architecture-012-pdf-skill.md) | **pdf** skill · `pdf-*` (TASK 013/014/018) | `md2pdf.py`, `html2pdf.py`+`html2pdf_lib/`, `pdf_{extract,ocr,merge,split,fill_form,watermark}.py` | all 8 PDF CLIs; base/chrome/OCR optional-dep tiers; `web_clean` master for html | 353 |
 | [013](architectures/architecture-013-pptx-skill.md) | **pptx** skill · `pptx-*` (TASK 020/021) | `md2pptx.js`, `outline2pptx.js`, `pptx2md.py`+`pptx2md/`, `pptx_{clean,thumbnails,to_pdf}.py` | Markdown↔PPTX round-trip, pptx2md document-model pipeline (+OCR/denoise), SmartArt honest-scope | 510 |
 | [014](architectures/architecture-014-html-skill.md) | **html** skill · `html` (TASK 022–027) | `html` launcher, `html2md.py`, `html2md_core.js`, `web_clean/` | Web/HTML→Markdown; two-master derivation; SSRF-gated fetch; authenticated Chrome (relocated from old root) | 927 |
+| [017](architectures/architecture-017-vsdx-skill.md) | **vsdx** skill · TASK 032 | `vsdx2md.py`+`vsdx2md/`, `vsdx_fragment.py`, `anonymize_vsdx.py` | Visio package → resolved shapes (masters, styles, theme) → page graph (links, glue, containers) → Markdown/JSON + warnings; fragment renderer; fixture anonymizer; §5.1/§5.2 index rows recorded as an exception | 218 |
 | [016](architectures/architecture-016-transcript-fetcher-x-asr.md) | **transcript-fetcher** · TASK 026 + 029 | `sources/x.py`, `sources/_ytdlp_media.py`, `asr/` package, `_config.py`, `_stat.py`, `fetch.py doctor` | X.com (status video + Broadcasts) source; caption-first→ASR; pluggable ASR backends (mw/whisper/whisper.cpp/cloud-opt-in); ffmpeg required for HLS ASR (fail-fast); `.env` config; §10 = TASK 029 HLS hardening (`--concurrent-fragments`, split probe/media budgets, `doctor`, transient-timeout remediation) | 467 |
 | [015](architectures/architecture-015-wiki-ingest-skill.md) | **wiki-ingest** skill · `wiki-*` (TASK 015/016/017) | `wiki_ops.py`, `wiki_ingest/` package | pure-Python LLM-wiki maintenance: ingest/lint/reindex/query + cross-course promotion; v1.1 manifest contract | 518 |
 | [009](architectures/architecture-009-xlsx-9-xlsx2md.md) | xlsx · `xlsx-9` | `xlsx2md.py` | xlsx read-back → Markdown | 1232 |
@@ -209,8 +211,8 @@ summary:
 |---|---|---|---|
 | `office/` (unpack/pack/validate/validators/helpers/shim/encryption/macros) | docx | xlsx, pptx | 3-skill OOXML |
 | `_soffice.py` | docx | xlsx, pptx | 3-skill OOXML |
-| `preview.py` | docx | xlsx, pptx, pdf | 4-skill |
-| `_errors.py`, `_venv_bootstrap.py` | docx | xlsx, pptx, pdf, **html** | 5-skill |
+| `preview.py`, `_outside_links.py` | docx | xlsx, pptx, pdf, **vsdx** | 5-skill |
+| `_errors.py`, `_venv_bootstrap.py` | docx | xlsx, pptx, pdf, **vsdx**, **html** | 6-skill |
 | `office_passwd.py` | docx | xlsx, pptx | 3-skill OOXML |
 | `html2md_core.js` (turndown core) | **docx** | html | 2-master exception |
 | `web_clean/` (`archives`/`reader_mode`/`preprocess`/`dom_utils`/`normalize_css`) | **pdf** | html | 2-master exception |
@@ -224,8 +226,8 @@ exception** and must **never** receive `render.py`/`chrome_engine.py`/`__init__.
 
 | Scope | License |
 |---|---|
-| Repo root + all skills **except** the office four and `html` | Apache-2.0 ([`LICENSE`](../LICENSE)) |
-| `skills/{docx,xlsx,pptx,pdf}/` + `skills/html/` | **Proprietary, All Rights Reserved** (per-skill `LICENSE`/`NOTICE`) |
+| Repo root + all skills **except** the office five and `html` | Apache-2.0 ([`LICENSE`](../LICENSE)) |
+| `skills/{docx,xlsx,pptx,pdf,vsdx}/` + `skills/html/` | **Proprietary, All Rights Reserved** (per-skill `LICENSE`/`NOTICE`) |
 | Third-party (XSD schemas, pip/npm deps, external CLIs) | original licenses, see [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) |
 
 `html` is proprietary because it embeds byte-identical proprietary `docx`/`pdf`

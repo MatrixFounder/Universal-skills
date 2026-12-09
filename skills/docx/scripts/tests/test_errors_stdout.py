@@ -1,8 +1,8 @@
 """Tests for the stdout side of `_errors.py` — `write_json_stdout`,
 `abandon_stdout`, and the ASCII-only error envelope.
 
-`_errors.py` is replicated byte-identically into xlsx, pptx, pdf and html
-(CLAUDE.md §2, docx is the master), so this file lives only in docx —
+`_errors.py` is replicated byte-identically into the skills that CLAUDE.md §2
+lists (docx is the master), so this file lives only in docx —
 the same placement `test_venv_bootstrap.py` uses for the other replicated
 scripts/-level module.
 

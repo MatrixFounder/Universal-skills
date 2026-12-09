@@ -11,7 +11,8 @@
 #   - python3 3.10+
 #   - soffice   (LibreOffice; required by pptx_to_pdf.py, pptx_thumbnails.py,
 #                and md2pptx.js --via-marp)
-#   - pdftoppm  (Poppler; required by pptx_thumbnails.py)
+#   - pdftoppm  (Poppler; required by pptx_thumbnails.py and preview.py)
+#   - pdfinfo   (Poppler; required by preview.py)
 #
 # Idempotent; safe to re-run.
 set -euo pipefail
@@ -77,12 +78,12 @@ else
     missing_host=1
 fi
 
-# --- pdftoppm (Poppler) ---
-if command -v pdftoppm >/dev/null 2>&1; then
-    say "pdftoppm: $(pdftoppm -v 2>&1 | head -1)"
+# --- pdftoppm and pdfinfo (Poppler) ---
+if command -v pdftoppm >/dev/null 2>&1 && command -v pdfinfo >/dev/null 2>&1; then
+    say "pdftoppm + pdfinfo: $(pdftoppm -v 2>&1 | head -1)"
 else
-    warn "pdftoppm (Poppler) NOT FOUND on PATH."
-    warn "Required by:  pptx_thumbnails.py"
+    warn "pdftoppm or pdfinfo (Poppler) NOT FOUND on PATH."
+    warn "Required by:  pptx_thumbnails.py (pdftoppm), preview.py (pdftoppm + pdfinfo)"
     warn "Install:"
     warn "  macOS:   brew install poppler"
     warn "  Debian:  sudo apt install poppler-utils"

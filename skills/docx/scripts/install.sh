@@ -10,10 +10,12 @@
 #   - python3 3.10+
 #   - soffice   (LibreOffice; required by docx_accept_changes.py and by the
 #               shape-group fallback in docx2md.js)
-#   - pdftoppm + pdftotext (poppler; OPTIONAL — enables high-fidelity
-#               shape-group rendering in docx2md.js. Without poppler we fall
-#               back to LibreOffice HTML GIF export, which captures geometry
-#               only and separates shape labels from the bitmap.)
+#   - pdftoppm + pdftotext + pdfinfo (poppler; required by preview.py,
+#               which needs pdftoppm + pdfinfo for every input; OPTIONAL for
+#               docx2md.js, where it enables high-fidelity shape-group
+#               rendering. Without poppler docx2md.js falls back to
+#               LibreOffice HTML GIF export, which captures geometry only and
+#               separates shape labels from the bitmap.)
 #   - Chrome / Chromium / Edge / Brave (OPTIONAL — html2docx.js auto-detects
 #               a Chromium-family browser and uses headless rendering for
 #               inline SVG diagrams (drawio, mermaid, etc.) so foreignObject
@@ -117,13 +119,18 @@ else
     warn "Or set HTML2DOCX_BROWSER=/path/to/chrome to override the auto-detector."
 fi
 
-# Poppler is optional — only needed for highest-fidelity shape-group
-# rendering in docx2md.js. We probe but never fail without it.
-if command -v pdftoppm >/dev/null 2>&1 && command -v pdftotext >/dev/null 2>&1; then
-    say "poppler: pdftoppm + pdftotext OK ($(pdftoppm -v 2>&1 | head -1))"
+# Poppler: preview.py needs pdftoppm + pdfinfo for every input; docx2md.js
+# uses pdftoppm + pdftotext only for its highest-fidelity shape-group
+# rendering. We probe but never fail without it.
+POPPLER=""
+if command -v pdftoppm >/dev/null 2>&1 && command -v pdftotext >/dev/null 2>&1 \
+        && command -v pdfinfo >/dev/null 2>&1; then
+    say "poppler: pdftoppm + pdftotext + pdfinfo OK ($(pdftoppm -v 2>&1 | head -1))"
+    POPPLER=1
 else
-    warn "poppler (pdftoppm + pdftotext) NOT FOUND."
-    warn "OPTIONAL: enables high-fidelity shape-group rendering in docx2md.js."
+    warn "poppler (pdftoppm + pdftotext + pdfinfo) NOT FOUND."
+    warn "Required by preview.py (pdftoppm + pdfinfo)."
+    warn "OPTIONAL for docx2md.js: enables high-fidelity shape-group rendering."
     warn "Without it, shape diagrams render as geometry-only GIF (text labels separated)."
     warn "Install:"
     warn "  macOS:   brew install poppler"
@@ -181,7 +188,7 @@ if ! python3 office/validate.py "$SMOKE_DIR/smoke.docx" >/dev/null 2>"$SMOKE_DIR
     fi
     die "office/validate.py smoke-test failed."
 fi
-if [ -n "${SOFFICE:-}" ]; then
+if [ -n "${SOFFICE:-}" ] && [ -n "$POPPLER" ]; then
     if ! python3 preview.py "$SMOKE_DIR/smoke.docx" "$SMOKE_DIR/smoke.jpg" >/dev/null 2>"$SMOKE_DIR/err"; then
         cat "$SMOKE_DIR/err" >&2
         if grep -q "ModuleNotFoundError" "$SMOKE_DIR/err"; then
@@ -191,7 +198,7 @@ if [ -n "${SOFFICE:-}" ]; then
     fi
     say "Smoke-test PASS (md2docx + validate + preview, all via bare python3)."
 else
-    say "Smoke-test PASS (md2docx + validate via bare python3; preview skipped — soffice absent)."
+    say "Smoke-test PASS (md2docx + validate via bare python3; preview skipped — soffice or poppler absent)."
 fi
 
 echo ""

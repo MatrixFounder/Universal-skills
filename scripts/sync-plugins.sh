@@ -91,6 +91,12 @@ CATEGORY=office
 KEYWORDS=pdf,weasyprint,pypdf,mermaid,acroform,merge,split
 EOF
 ;;
+        vsdx) cat <<'EOF'
+TAGLINE=Visio .vsdx → citable Markdown/JSON graph (elements, links, lanes, themed arrows) + defect warnings + PNG fragment of chosen shapes
+CATEGORY=office
+KEYWORDS=vsdx,visio,diagram,flowchart,swimlane,markdown,office
+EOF
+;;
         marp-slide) cat <<'EOF'
 TAGLINE=Marp slides with 7 themes + custom themes + image layouts + mermaid preprocessing + editable PPTX export via LibreOffice
 CATEGORY=office
@@ -198,7 +204,7 @@ EOF
 # inherits the root Apache-2.0 LICENSE.
 license_for() {
     case "$1" in
-        docx|xlsx|pptx|pdf) echo "LicenseRef-Proprietary" ;;
+        docx|xlsx|pptx|pdf|vsdx) echo "LicenseRef-Proprietary" ;;
         *)                  echo "Apache-2.0" ;;
     esac
 }

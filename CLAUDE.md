@@ -104,11 +104,11 @@ Out of scope (docx-only, no replication): `skills/docx/scripts/docx_*.py`,
 `skills/docx/examples/`, `skills/docx/scripts/package.json`,
 `skills/docx/scripts/requirements.txt`, `skills/docx/scripts/install.sh`.
 
-### Cross-skill scripts (4-skill replication, includes pdf)
+### Cross-skill scripts (5-skill replication, includes pdf and vsdx)
 
-Three helper files live at `skills/<skill>/scripts/` (sibling to
+Four helper files live at `skills/<skill>/scripts/` (sibling to
 `_soffice.py`, NOT inside `office/`) and are byte-identical across
-**all four** office skills (`docx`, `xlsx`, `pptx`, `pdf`):
+**all five** office skills (`docx`, `xlsx`, `pptx`, `pdf`, `vsdx`):
 
 - `_errors.py` — `--json-errors` envelope helper used by every Python
   CLI for uniform machine-readable failure output, plus the **stdout**
@@ -118,33 +118,40 @@ Three helper files live at `skills/<skill>/scripts/` (sibling to
   [`docs/issues/pdf-cli-stdout-json-locale-class.md`](docs/issues/pdf-cli-stdout-json-locale-class.md).
 - `preview.py` — universal `INPUT → PNG-grid` renderer; routes `.pdf`
   through Poppler directly and `.docx`/`.xlsx`/`.pptx` (incl. `.docm`/
-  `.xlsm`/`.pptm`) through LibreOffice → Poppler.
+  `.xlsm`/`.pptm`) and `.vsdx`/`.vsdm` through LibreOffice → Poppler. A CFB
+  container under an OOXML or Visio name exits 3 in every copy, with or
+  without `office/`.
 - `_outside_links.py` — stdlib-only; before LibreOffice draws a package,
   points every external non-hyperlink relationship at `about:blank`, so
   rendering an untrusted document loads no local file, URL or UNC path
-  (WI-037). Imported by `preview.py` and by `_soffice.py`.
+  (WI-037). Imported by `preview.py`, by `_soffice.py` and by
+  `vsdx_fragment.py`.
+- `_venv_bootstrap.py` — stdlib-only; re-execs a CLI into its own skill's
+  `scripts/.venv`. Also copied to `html` (see the `html` section below).
 
 When you change any of these:
 
 1. Edit only the docx copy.
-2. Replicate to xlsx, pptx, AND pdf (note: pdf is included even though
-   it has no `office/`):
+2. Replicate to xlsx, pptx, pdf AND vsdx (pdf and vsdx have no `office/`;
+   `_errors.py` and `_venv_bootstrap.py` also go to `html`):
    ```bash
-   for s in xlsx pptx pdf; do
+   for s in xlsx pptx pdf vsdx; do
        cp skills/docx/scripts/_errors.py skills/$s/scripts/_errors.py
        cp skills/docx/scripts/preview.py skills/$s/scripts/preview.py
        cp skills/docx/scripts/_outside_links.py skills/$s/scripts/_outside_links.py
+       cp skills/docx/scripts/_venv_bootstrap.py skills/$s/scripts/_venv_bootstrap.py
    done
    ```
 3. Verify byte-identity:
    ```bash
-   for s in xlsx pptx pdf; do
+   for s in xlsx pptx pdf vsdx; do
        diff -q skills/docx/scripts/_errors.py skills/$s/scripts/_errors.py
        diff -q skills/docx/scripts/preview.py  skills/$s/scripts/preview.py
        diff -q skills/docx/scripts/_outside_links.py skills/$s/scripts/_outside_links.py
+       diff -q skills/docx/scripts/_venv_bootstrap.py skills/$s/scripts/_venv_bootstrap.py
    done
    ```
-4. Re-run all four E2E suites + `validate_skill.py` on all four skills.
+4. Re-run all five E2E suites + `validate_skill.py` on all five skills.
 
 One Node helper is byte-identical between **docx and pptx** only:
 `_zip_parts_only.js` repacks a JSZip-written package without ZIP folder
@@ -221,8 +228,9 @@ Replication units (each byte-identical, `diff -q` gated):
    weasyprint/playwright carriers (weasyprint is a module-level import in
    `render.py` alone). `html` ships its OWN thin `web_clean/__init__.py`
    (html-authored, NOT under the gate) re-exporting only clean symbols.
-3. **Shared helpers — MASTER = docx, 4→5-skill loop.** `_errors.py` and
-   `_venv_bootstrap.py` include `html` in their replication loop.
+3. **Shared helpers — MASTER = docx.** `_errors.py` and
+   `_venv_bootstrap.py` include `html` in their replication loop (six
+   skills with `vsdx`).
    `preview.py` / `_soffice.py` are NOT needed (`html` emits Markdown,
    not renderable office docs).
 
@@ -451,11 +459,11 @@ overstate what the code does.
 This repository uses a **split licensing model** (effective
 2026-04-25):
 
-- **Repository root** and all skills **except** the four office
+- **Repository root** and all skills **except** the office
   skills are **Apache-2.0** ([`LICENSE`](LICENSE)).
-- The **four office skills** — `skills/docx/`, `skills/xlsx/`,
-  `skills/pptx/`, `skills/pdf/` — are **Proprietary, All Rights
-  Reserved**, governed by their per-skill `LICENSE` and `NOTICE`
+- The **five office skills** — `skills/docx/`, `skills/xlsx/`,
+  `skills/pptx/`, `skills/pdf/` and `skills/vsdx/` (TASK 032, added
+  2026-12-09) — are **Proprietary, All Rights Reserved**, governed by their per-skill `LICENSE` and `NOTICE`
   files (e.g. [`skills/docx/LICENSE`](skills/docx/LICENSE)). Source
   is available for audit only; any use, execution, copying,
   modification, or distribution requires prior written permission.
@@ -463,8 +471,8 @@ This repository uses a **split licensing model** (effective
   Proprietary, All Rights Reserved** — it embeds byte-identical copies of
   proprietary `docx`/`pdf` code (turndown core, `web_clean/` cluster) and
   therefore **cannot** be Apache-2.0. It has its own per-skill `LICENSE`/
-  `NOTICE` mirroring the office four; the first bullet's "except the four
-  office skills" should be read as "except the four office skills and `html`".
+  `NOTICE` mirroring the office skills; the first bullet's "except the
+  office skills" should be read as "except the office skills and `html`".
 
 All third-party material (XSD schemas from ECMA-376 / Microsoft OSP
 / W3C, runtime dependencies, external CLI tools) is attributed in
@@ -473,7 +481,7 @@ both license scopes) and re-pointed from each office skill's
 `NOTICE` file. When you add a new external dependency, update
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) in the same
 commit. Do **not** alter or strip the per-skill `LICENSE` /
-`NOTICE` files in the four office skills.
+`NOTICE` files in the office skills.
 
 ---
 

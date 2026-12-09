@@ -267,6 +267,21 @@
       ]
     },
     {
+      "name": "vsdx",
+      "source": "vsdx",
+      "description": "Visio .vsdx → citable Markdown/JSON graph (elements, links, lanes, themed arrows) + defect warnings + PNG fragment of chosen shapes",
+      "category": "office",
+      "tags": [
+        "vsdx",
+        "visio",
+        "diagram",
+        "flowchart",
+        "swimlane",
+        "markdown",
+        "office"
+      ]
+    },
+    {
       "name": "wiki-ingest",
       "source": "wiki-ingest",
       "description": "Skill: wiki-ingest",

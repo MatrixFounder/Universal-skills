@@ -37,8 +37,8 @@ removes that variance.
 - Structurally validate a `.pptx` (relationships, content types, required parts, **package-layout allow-list** — every ZIP entry must live under `[Content_Types].xml`, `_rels/`, `ppt/`, `docProps/`, or `customXml/` per ECMA-376 §11.3.10; catches scratch-file leaks that PowerPoint refuses to open. With `--strict`, the package-layout warning is promoted to exit 1) via the shared `office/` module.
 - Reject password-protected and legacy `.ppt` (CFB-container) inputs early with a clear remediation message (exit 3) instead of a `BadZipFile` traceback.
 - Detect macro-enabled inputs (`.pptm`, with `ppt/vbaProject.bin`) and warn when the chosen output extension would silently drop the macros (`pptm` → `pptx`).
-- Render any `.pptx`/`.pptm`/`.pdf` (or peer-skill `.docx`/`.xlsx`) into a single PNG-grid preview via `preview.py` (LibreOffice + Poppler).
-- Emit failures as machine-readable JSON to stderr with `--json-errors` (uniform across all four office skills).
+- Render any `.pptx`/`.pptm`/`.pdf` (or peer-skill `.docx`/`.xlsx`/`.vsdx`) into a single PNG-grid preview via `preview.py` (LibreOffice + Poppler).
+- Emit failures as machine-readable JSON to stderr with `--json-errors` (uniform across all five office skills).
 - Set or remove a password on a `.pptx`/`.docx`/`.xlsx` (MS-OFB Agile, Office 2010+) via `office_passwd.py` — three modes: `--encrypt PASSWORD`, `--decrypt PASSWORD`, `--check` (exit 0 encrypted / 10 clean / 11 missing).
 
 ## 3. Execution Mode
@@ -57,7 +57,7 @@ removes that variance.
   - `python3 scripts/office/unpack.py INPUT.pptx OUTDIR/`
   - `python3 scripts/office/pack.py INDIR/ OUTPUT.pptx`
   - `python3 scripts/office/validate.py INPUT.pptx [--json] [--strict]`
-  - `python3 scripts/preview.py INPUT OUTPUT.jpg [--cols 3] [--dpi 110] [--gap 12] [--padding 24] [--label-font-size 14] [--soffice-timeout 240] [--pdftoppm-timeout 60]`
+  - `python3 scripts/preview.py INPUT OUTPUT.jpg [--cols 3] [--dpi 110] [--gap 12] [--padding 24] [--label-font-size 14] [--max-pages 100] [--soffice-timeout 240] [--pdftoppm-timeout 60] [--json-errors]` — needs Poppler (`pdftoppm`, `pdfinfo`) for every input and LibreOffice for OOXML and Visio files. `--dpi` is 1..600; the first `--max-pages` pages are drawn. Before LibreOffice reads a package, every external link target is cut, hyperlinks included. Exit codes: `0` grid written, its path on stdout; `1` failure (`UnsafePackage` and `PreviewTooLarge` included); `2` usage; `3` a CFB container, or content that is not an OPC package, under an OOXML or Visio name; `6` `SelfOverwriteRefused` (OUTPUT names INPUT).
   - `python3 scripts/office_passwd.py INPUT [OUTPUT] (--encrypt PASSWORD | --decrypt PASSWORD | --check)` — pass `-` as PASSWORD to read it from stdin.
   - All scripts above accept `--json-errors` to emit failures as a single line of JSON on stderr (`{v, error, code, type?, details?}`). The schema version `v` is currently `1`; argparse usage errors are routed through the same envelope (`type:"UsageError"`).
 - **Inputs**: positional paths; optional flags per command.
@@ -225,7 +225,7 @@ The script writes `deck.pdf` next to the source.
 - [scripts/pptx_to_pdf.py](scripts/pptx_to_pdf.py) — LibreOffice-based PDF export.
 - [scripts/pptx_thumbnails.py](scripts/pptx_thumbnails.py) — thumbnail grid generator (LibreOffice + Poppler + Pillow).
 - [scripts/pptx_clean.py](scripts/pptx_clean.py) — drops orphan slides / media / charts / themes via BFS over `.rels` graph (`--dry-run` previews).
-- [scripts/preview.py](scripts/preview.py) — universal `INPUT → PNG-grid` renderer for `.pptx`/`.pptm`/`.docx`/`.xlsx`/`.pdf`.
+- [scripts/preview.py](scripts/preview.py) — universal `INPUT → PNG-grid` renderer for `.pptx`/`.pptm`/`.docx`/`.xlsx`/`.vsdx`/`.pdf`. Byte-identical across all five office skills (docx, xlsx, pptx, pdf, vsdx).
 - [scripts/office_passwd.py](scripts/office_passwd.py) — set / remove / detect password protection on `.pptx`/`.docx`/`.xlsx` via msoffcrypto-tool (MS-OFB Agile, Office 2010+). Byte-identical across the three OOXML skills (not pdf — pdf has its own AcroForm encryption). Pass `-` as the password to read it from stdin.
 - [scripts/mermaid-config.json](scripts/mermaid-config.json) — bundled office-friendly mermaid config (Cyrillic-capable font stack, auto-applied unless overridden via `--mermaid-config`).
 - [scripts/_errors.py](scripts/_errors.py) — `--json-errors` envelope helper (schema `v=1`).

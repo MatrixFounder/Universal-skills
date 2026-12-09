@@ -1,0 +1,25 @@
+{
+  "expectations": [
+    {
+      "text": "The answer lists the 12 decisions with fewer than two outgoing links: #433, #435, #441, #442, #451, #452, #459, #460, #471, #478, #482, #485",
+      "passed": true,
+      "evidence": "truth ['433', '435', '441', '442', '451', '452', '459', '460', '471', '478', '482', '485']; absent none"
+    },
+    {
+      "text": "The answer lists no decision outside that set as missing a branch",
+      "passed": true,
+      "evidence": "other decisions flagged: none"
+    },
+    {
+      "text": "The answer states that all link ends are glued: no dangling or position-attached ends",
+      "passed": true,
+      "evidence": "truth: dangling 0, by position 0; statement: - **Неприклеенных и висящих линий нет:** все 127 линий приклеены обоими концами."
+    }
+  ],
+  "summary": {
+    "passed": 3,
+    "failed": 0,
+    "total": 3,
+    "pass_rate": 1.0
+  }
+}

@@ -73,7 +73,7 @@ so the agent never has to derive low-level OOXML constructs by hand.
 | Unpack for raw XML edit | `scripts/office/unpack.py` | Python + venv | Pretty-print, run-merge, smart-quote entity encode; produces a directory tree under the shared `office/` package. |
 | Repack after raw edit | `scripts/office/pack.py` | Python + venv | Reverses smart-quote encoding; produces a `.docx` ZIP. |
 | Structural validate | `scripts/office/validate.py` | Python + venv | Relationships, content-types, package-layout allow-list, duplicate IDs, comment pairing, optional XSD binding; `--compare-to ORIGINAL` for redlining. |
-| PNG-grid preview | `scripts/preview.py` | Python + LibreOffice + Poppler | soffice headless → PDF → `pdftoppm` → PIL grid. Byte-identical across four office skills. |
+| PNG-grid preview | `scripts/preview.py` | Python + LibreOffice + Poppler | soffice headless → PDF → `pdftoppm` → PIL grid. Byte-identical across the five office skills (docx, xlsx, pptx, pdf, vsdx). |
 | Password protect / detect | `scripts/office_passwd.py` | Python + venv | `--encrypt`, `--decrypt`, `--check`; stdin password via `-`. Byte-identical across three OOXML skills. |
 
 ---

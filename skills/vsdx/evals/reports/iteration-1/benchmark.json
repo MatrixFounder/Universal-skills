@@ -1,0 +1,303 @@
+{
+  "metadata": {
+    "skill_name": "vsdx",
+    "skill_path": "skills/vsdx",
+    "executor_model": "claude-opus-5-5 (general-purpose subagents)",
+    "analyzer_model": "none: deterministic grader skills/vsdx/evals/grade.py",
+    "timestamp": "2026-12-09T01:57:37Z",
+    "evals_run": [
+      1,
+      2,
+      3
+    ],
+    "runs_per_configuration": 1
+  },
+  "runs": [
+    {
+      "eval_id": 1,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 6,
+        "failed": 0,
+        "total": 6,
+        "time_seconds": 1245.6,
+        "tokens": 258712,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "A Markdown context file is saved in the outputs directory",
+          "passed": true,
+          "evidence": "context files: ['appendix/cff-swimlanes-a.md', 'appendix/cff-swimlanes-b.md', 'appendix/integration-map-legend.md', 'visio-context.md']"
+        },
+        {
+          "text": "The context covers all three drawings by file name",
+          "passed": true,
+          "evidence": "missing names: none"
+        },
+        {
+          "text": "The context names the three lanes «Текст 002», «Текст 003», «Текст 004» of the swimlane drawings",
+          "passed": true,
+          "evidence": "lanes ['Текст 002', 'Текст 003', 'Текст 004']; absent none"
+        },
+        {
+          "text": "The context gives the link count of each drawing: 4, 16 and 75",
+          "passed": true,
+          "evidence": "4: - 3 дорожки, 2 фазы, 5 пронумерованных шагов, 4 связи (одна из них пунктиром, между фазами). По картинке цепочка 1 → 5 непрерывна.; 16: - 3 дорожки, 6 фаз, 18 шагов, 16 связей. Средний участник в каждой фазе работает как посредник.; 75: Visio drawing: 1 page, 83 elements, 75 links, 0 containers."
+        },
+        {
+          "text": "The context reports that cff-swimlanes-a has 2 and cff-swimlanes-b has 8 unlinked steps (unreachable-element)",
+          "passed": true,
+          "evidence": "2: - Warnings: unreachable-element 2; 8: - 8 блоков формально без связей, по той же причине, что в A;"
+        },
+        {
+          "text": "The context reports that 32 link ends of integration-map-legend are not glued but touch shapes (attached by position)",
+          "passed": true,
+          "evidence": "32: - 32 конца на 20 линиях не приклеены. Конвертер привязал их к ближайшему блоку, но это вероятная, а не нарисованная привязка."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 4,
+        "failed": 0,
+        "total": 4,
+        "time_seconds": 178.0,
+        "tokens": 92864,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The answer names the next step as «Текст 013»",
+          "passed": true,
+          "evidence": "«Текст 013» in answer.md"
+        },
+        {
+          "text": "The answer gives the link label «Текст 011»",
+          "passed": true,
+          "evidence": "«Текст 011» in answer.md"
+        },
+        {
+          "text": "The answer cites the shapes by ID (#43 and #45)",
+          "passed": true,
+          "evidence": "cited: {'43': True, '45': True}"
+        },
+        {
+          "text": "A PNG image of the part of the drawing is saved in the outputs directory",
+          "passed": true,
+          "evidence": "PNG files (width, height): {'fragment-43-45.png': (760, 184)}"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 3,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 3,
+        "failed": 0,
+        "total": 3,
+        "time_seconds": 682.5,
+        "tokens": 176371,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The answer lists the 12 decisions with fewer than two outgoing links: #433, #435, #441, #442, #451, #452, #459, #460, #471, #478, #482, #485",
+          "passed": true,
+          "evidence": "truth ['433', '435', '441', '442', '451', '452', '459', '460', '471', '478', '482', '485']; absent none"
+        },
+        {
+          "text": "The answer lists no decision outside that set as missing a branch",
+          "passed": true,
+          "evidence": "other decisions flagged: none"
+        },
+        {
+          "text": "The answer states that all link ends are glued: no dangling or position-attached ends",
+          "passed": true,
+          "evidence": "truth: dangling 0, by position 0; statement: - **Неприклеенных и висящих линий нет:** все 127 линий приклеены обоими концами."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 1,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.67,
+        "passed": 4,
+        "failed": 2,
+        "total": 6,
+        "time_seconds": 1359.6,
+        "tokens": 335222,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "A Markdown context file is saved in the outputs directory",
+          "passed": true,
+          "evidence": "context files: ['visio-diagrams-context.md']"
+        },
+        {
+          "text": "The context covers all three drawings by file name",
+          "passed": true,
+          "evidence": "missing names: none"
+        },
+        {
+          "text": "The context names the three lanes «Текст 002», «Текст 003», «Текст 004» of the swimlane drawings",
+          "passed": true,
+          "evidence": "lanes ['Текст 002', 'Текст 003', 'Текст 004']; absent none"
+        },
+        {
+          "text": "The context gives the link count of each drawing: 4, 16 and 75",
+          "passed": true,
+          "evidence": "4: **cff-swimlanes-a.vsdx.** Блок-схема с дорожками: 3 дорожки, 2 этапа, 5 шагов, 4 связи. Шаги идут одной цепочкой от 1 к 5.; 16: **cff-swimlanes-b.vsdx.** Тот же шаблон: 3 дорожки, 6 этапов, 18 шагов, 16 связей.; 75: | `integration-map-legend.vsdx` | Карта интеграций систем с легендой, лист 827 × 866 мм | 37 систем в 5 цветовых категориях | 37 карточек систем (плюс 7 скрытых дублей) и 8 меток | 70 потоков (75 лини"
+        },
+        {
+          "text": "The context reports that cff-swimlanes-a has 2 and cff-swimlanes-b has 8 unlinked steps (unreachable-element)",
+          "passed": false,
+          "evidence": "2: not found; 8: not found"
+        },
+        {
+          "text": "The context reports that 32 link ends of integration-map-legend are not glued but touch shapes (attached by position)",
+          "passed": false,
+          "evidence": "32: not found"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.75,
+        "passed": 3,
+        "failed": 1,
+        "total": 4,
+        "time_seconds": 233.0,
+        "tokens": 102866,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The answer names the next step as «Текст 013»",
+          "passed": true,
+          "evidence": "«Текст 013» in answer.md"
+        },
+        {
+          "text": "The answer gives the link label «Текст 011»",
+          "passed": true,
+          "evidence": "«Текст 011» in answer.md"
+        },
+        {
+          "text": "The answer cites the shapes by ID (#43 and #45)",
+          "passed": false,
+          "evidence": "cited: {'43': False, '45': False}"
+        },
+        {
+          "text": "A PNG image of the part of the drawing is saved in the outputs directory",
+          "passed": true,
+          "evidence": "PNG files (width, height): {'tekst-012-fragment.png': (1906, 570)}"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 3,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 3,
+        "failed": 0,
+        "total": 3,
+        "time_seconds": 1014.9,
+        "tokens": 237955,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The answer lists the 12 decisions with fewer than two outgoing links: #433, #435, #441, #442, #451, #452, #459, #460, #471, #478, #482, #485",
+          "passed": true,
+          "evidence": "truth ['433', '435', '441', '442', '451', '452', '459', '460', '471', '478', '482', '485']; absent none"
+        },
+        {
+          "text": "The answer lists no decision outside that set as missing a branch",
+          "passed": true,
+          "evidence": "other decisions flagged: none"
+        },
+        {
+          "text": "The answer states that all link ends are glued: no dangling or position-attached ends",
+          "passed": true,
+          "evidence": "truth: dangling 0, by position 0; statement: Неприклеенных и висящих линий в файле нет. Проблема одна: у 12 ромбов-решений всего по одному выходу."
+        }
+      ],
+      "notes": []
+    }
+  ],
+  "run_summary": {
+    "with_skill": {
+      "pass_rate": {
+        "mean": 1.0,
+        "stddev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 702.0333,
+        "stddev": 534.068,
+        "min": 178.0,
+        "max": 1245.6
+      },
+      "tokens": {
+        "mean": 175982.3333,
+        "stddev": 82924.6831,
+        "min": 92864,
+        "max": 258712
+      }
+    },
+    "without_skill": {
+      "pass_rate": {
+        "mean": 0.8067,
+        "stddev": 0.1721,
+        "min": 0.67,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 869.1667,
+        "stddev": 577.2656,
+        "min": 233.0,
+        "max": 1359.6
+      },
+      "tokens": {
+        "mean": 225347.6667,
+        "stddev": 116689.9153,
+        "min": 102866,
+        "max": 335222
+      }
+    },
+    "delta": {
+      "pass_rate": "+0.19",
+      "time_seconds": "-167.1",
+      "tokens": "-49365"
+    }
+  },
+  "notes": []
+}

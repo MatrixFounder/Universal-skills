@@ -7,6 +7,7 @@
 # System tools expected on PATH (checked, not installed):
 #   - python3 3.10+
 #   - pango + cairo + gdk-pixbuf (weasyprint runtime; required by md2pdf.py)
+#   - pdftoppm + pdfinfo (Poppler; required by preview.py)
 #
 # Optional flags:
 #   --with-chrome   also install Playwright + bundled Chromium (~150 MB) for
@@ -108,6 +109,19 @@ else
     say "weasyprint: OK (pango + cairo visible)"
 fi
 
+# --- pdftoppm and pdfinfo (Poppler; required by preview.py for every input) ---
+if command -v pdftoppm >/dev/null 2>&1 && command -v pdfinfo >/dev/null 2>&1; then
+    say "pdftoppm + pdfinfo: $(pdftoppm -v 2>&1 | head -1)"
+else
+    warn "pdftoppm or pdfinfo (Poppler) NOT FOUND on PATH."
+    warn "Required by:  preview.py"
+    warn "Install:"
+    warn "  macOS:   brew install poppler"
+    warn "  Debian:  sudo apt install poppler-utils"
+    warn "  Fedora:  sudo dnf install poppler-utils"
+    missing_host=1
+fi
+
 # --- Optional: Playwright + Chromium for --engine chrome (pdf-11) ---
 # Gated behind --with-chrome because the bundled Chromium is ~150 MB
 # and most users only need the default weasyprint engine. Idempotent:
@@ -146,7 +160,10 @@ if [ "$WITH_OCR" -eq 1 ]; then
         missing_host=1
     fi
 
-    # Probe system tesseract + the eng/rus language packs.
+    # Probe system tesseract + the eng/rus language packs. ocr_missing, not
+    # missing_host, decides the OCR hint below: a tool missing elsewhere
+    # (weasyprint, Poppler) must not print OCR install advice.
+    ocr_missing=0
     if command -v tesseract >/dev/null 2>&1; then
         say "tesseract: $(tesseract --version 2>&1 | head -1)"
         # `--list-langs` writes to stderr on some tesseract builds and stdout on
@@ -160,12 +177,12 @@ if [ "$WITH_OCR" -eq 1 ]; then
                 say "tesseract lang '$need': OK"
             else
                 warn "tesseract language pack '$need' MISSING (needed by default --lang eng+rus)."
-                missing_host=1
+                ocr_missing=1
             fi
         done
     else
         warn "tesseract not found — pdf_ocr.py cannot run."
-        missing_host=1
+        ocr_missing=1
     fi
 
     # Probe ghostscript (ocrmypdf hard dependency).
@@ -173,10 +190,11 @@ if [ "$WITH_OCR" -eq 1 ]; then
         say "ghostscript: $(gs --version 2>/dev/null)"
     else
         warn "ghostscript (gs) not found — ocrmypdf cannot run."
-        missing_host=1
+        ocr_missing=1
     fi
 
-    if [ "$missing_host" -ne 0 ]; then
+    if [ "$ocr_missing" -ne 0 ]; then
+        missing_host=1
         warn "Install the missing OCR system tools:"
         warn "  macOS:   brew install tesseract tesseract-lang ghostscript"
         warn "  Debian:  sudo apt install tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus ghostscript"
