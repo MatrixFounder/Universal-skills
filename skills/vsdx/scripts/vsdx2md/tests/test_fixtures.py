@@ -16,7 +16,7 @@ from collections import Counter, defaultdict
 from vsdx2md import emit_json, emit_md, model as m
 from vsdx2md.package import V
 
-from ._common import EXAMPLES, read_drawing
+from ._common import EXAMPLES, limit_s, read_drawing
 
 NAMES = ("flowchart-decisions-a", "flowchart-decisions-b", "cff-swimlanes-a", "cff-swimlanes-b",
          "integration-map-legend")
@@ -143,8 +143,9 @@ class Fixtures(unittest.TestCase):
         emit_md.render(d)
         emit_json.to_dict(d)
         elapsed = time.perf_counter() - start
-        print(f"\n    AC-20 integration-map-legend: {elapsed:.3f} s", end="")
-        self.assertLess(elapsed, 2.0)
+        print(f"\n    AC-20 integration-map-legend: {elapsed:.3f} s, limit {limit_s(2.0):.1f} s",
+              end="", flush=True)
+        self.assertLess(elapsed, limit_s(2.0))
 
     def test_ac31_position_triples(self):
         got = {(lk.id, side, end.target) for p in self.d["integration-map-legend"].pages

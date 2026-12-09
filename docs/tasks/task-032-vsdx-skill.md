@@ -772,9 +772,10 @@ Added in revision 3:
   `vsdx_fragment.py` exits 1 with `ToolMissing` and a hint that names the install command.
 - **AC-36.** One unit test each covers R1.4, R2.9, R2.12, R2.14, R3.18, R3.22, R4.11, R4.12,
   R7.10 and R8.2. The field and background cases of R11.9 assert their output.
-- **AC-37.** Each of these synthetic pages converts in under 2 s: 8 000 elements with 8 000
-  unglued ends; a split group of 8 000 members; 8 000 containers without references. Pairwise
-  scans of these pages take 6 s to 11 s (measured 2026-12-09), so a quadratic regression fails.
+- **AC-37.** Three synthetic pages each convert in under 2 s on the development machine. They
+  hold 8 000 elements with 8 000 unglued ends; a split group of 8 000 members; 8 000 containers
+  without references. Pairwise scans of these pages take 6 s to 11 s (measured 2026-12-09), so a
+  quadratic regression fails. A slower runner multiplies the limit by its measured slowdown.
 - **AC-38.** Before the first commit of the fixtures, the maintainer runs two local checks.
   `anonymize_vsdx.py --verify` reports 0 problems on each of the five original/copy pairs.
   `anonymize_vsdx.py --scan --known FILE` over every tracked, staged and untracked file reports
@@ -936,3 +937,9 @@ requirements. Findings fixed without a change of requirement are listed there on
 | F32 | R8.17: `--help` and the envelope without the venv |
 | F31, S-11, S-12, S-13, S-30; `OUTPUT` = `INPUT` in `preview.py` (shared-helper check) | R9.5..R9.9 |
 | F10, F12, F13, F15, F33, F35, S-10, S-25 | R11.4, R11.5, R11.8: anonymizer modes, output and refusals |
+
+Amendments after the first CI runs of PR #2 (2026-12-09).
+
+| Finding | Change |
+| :--- | :--- |
+| Run 2: a time limit of the unit suite failed on the runner, with the code correct | AC-37 states its 2 s for the development machine, as AC-20 does; tests scale every limit |

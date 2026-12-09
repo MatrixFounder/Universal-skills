@@ -24,7 +24,7 @@ from pathlib import Path
 from unittest import mock
 
 from . import _builder as b
-from ._common import SCRIPTS, TempDirCase
+from ._common import SCRIPTS, TempDirCase, limit_s
 
 import anonymize_vsdx as a  # noqa: E402  (SCRIPTS is on sys.path through _common)
 
@@ -537,7 +537,7 @@ class Search(TempDirCase):
             with self.subTest(blob=blob[:6]):
                 start = time.perf_counter()
                 self.assertEqual(needles.search(blob), {})
-                self.assertLess(time.perf_counter() - start, 2.0)
+                self.assertLess(time.perf_counter() - start, limit_s(2.0))
         escaped = json.dumps("Отдел номер 0425")[1:-1]
         self.assertEqual(set(needles.search(f"x {escaped} y")),
                          {(1, "replaced line", "Отдел номер 0425")})

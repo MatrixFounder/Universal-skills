@@ -19,16 +19,17 @@ from vsdx2md import cli, graph, limits, package, shapes
 from vsdx2md.exceptions import BadInput
 
 from . import _builder as b
-from ._common import SHIM, TempDirCase, read_drawing
+from ._common import SHIM, TempDirCase, limit_s, read_drawing
 
 CONTAINER = b.user(msvStructureType="Container")
 
 
 def _quick(test: unittest.TestCase, fn, seconds: float = 2.0):
+    """Run ``fn`` in under ``seconds`` on the development machine (`limit_s` scales it)."""
     start = time.perf_counter()
     out = fn()
     took = time.perf_counter() - start
-    test.assertLess(took, seconds, f"took {took:.2f} s")
+    test.assertLess(took, limit_s(seconds), f"took {took:.2f} s")
     return out
 
 
@@ -384,7 +385,11 @@ class InheritanceMultipliers(TempDirCase):
 
 
 class WorkBudget(TempDirCase):
-    """PERF-10, PERF-11, PERF-15: layouts that defeat the box index end in bounded time."""
+    """PERF-10, PERF-11, PERF-15: layouts that defeat the box index end in bounded work.
+
+    A layout that hits a limit is checked by the limit it hits, not by the clock: that outcome
+    is the same on every machine.
+    """
 
     def _bounded(self, path, seconds: float = 6.0):
         start = time.perf_counter()
@@ -392,19 +397,36 @@ class WorkBudget(TempDirCase):
             read_drawing(path)
         except BadInput as exc:
             self.assertRegex(str(exc), "limit")
-        self.assertLess(time.perf_counter() - start, seconds)
+        self.assertLess(time.perf_counter() - start, limit_s(seconds))
+
+    def _limit_hit(self, path) -> str:
+        with self.assertRaises(BadInput) as caught:
+            read_drawing(path)
+        return caught.exception.details.get("limit", "")
 
     def test_stacked_boxes_and_lines(self):
+        """PERF-10: each of 8000 line ends finds all 8000 stacked boxes, 64 million candidates.
+
+        They are charged to the work budget, so the read stops with the work limit. A budget
+        of 500 000 steps keeps the test short on a slow runner: the full 5 000 000 took 1.9 s
+        on the development machine and 8.8 s on its efficiency cores (2026-12-09). Without the
+        charge the read would finish, and this test would fail on any machine.
+        """
         shp = [b.shape(i + 1, x=5, y=5, w=1, h=1, text="S") for i in range(8000)]
         shp += [b.line(10_000 + j, 5, 5, 5.1, 5.1, end_arrow=1) for j in range(4000)]
-        self._bounded(b.build(self.tmp / "x.vsdx", [b.Page("P", shp)]))
+        path = b.build(self.tmp / "x.vsdx", [b.Page("P", shp)])
+        with mock.patch.object(limits, "MAX_WORK", 500_000):
+            self.assertEqual(self._limit_hit(path), "MAX_WORK")
 
     def test_stacked_containers(self):
+        """PERF-11: 2000 stacked containers over 2000 elements would make 4 million
+        memberships; the read stops at the membership limit."""
         n = 2000
         shp = [b.shape(100_000 + i, x=5, y=5, w=4, h=4, text="C", extra=CONTAINER)
                for i in range(n)]
         shp += [b.shape(200_000 + i, x=5, y=5, w=0.5, h=0.3, text="E") for i in range(n)]
-        self._bounded(b.build(self.tmp / "x.vsdx", [b.Page("P", shp)]))
+        path = b.build(self.tmp / "x.vsdx", [b.Page("P", shp)])
+        self.assertEqual(self._limit_hit(path), "MAX_MEMBERSHIPS")
 
     def test_budget_is_spent(self):
         shp = [b.shape(i + 1, x=5, y=5, w=1, h=1, text="S") for i in range(200)]

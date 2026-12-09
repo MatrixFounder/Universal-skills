@@ -23,7 +23,7 @@ from vsdx2md import cli, graph, package, shapes
 from vsdx2md.exceptions import BadInput
 
 from . import _builder as b
-from ._common import SHIM, TempDirCase, read_drawing
+from ._common import SHIM, TempDirCase, limit_s, read_drawing
 
 CONTAINER = b.user(msvStructureType="Container")
 
@@ -273,7 +273,8 @@ class IndexMatchesScan(TempDirCase):
 
 class Cycles(TempDirCase):
     """AC-32 (R2.4, R3.17): reference cycles of an untrusted package end. Each case converts
-    through the command line with exit 0 in under 2 s; a loop would hit the 60 s timeout."""
+    through the command line with exit 0 in under 2 s on the development machine
+    (`limit_s`); a loop would hit the 60 s timeout."""
 
     LIMIT_S = 2.0
 
@@ -283,7 +284,7 @@ class Cycles(TempDirCase):
                            capture_output=True, timeout=60)
         elapsed = time.perf_counter() - start
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertLess(elapsed, self.LIMIT_S)
+        self.assertLess(elapsed, limit_s(self.LIMIT_S))
         return json.loads(r.stdout)
 
     def test_style_chain_a_b_a(self):
@@ -324,10 +325,13 @@ class Cycles(TempDirCase):
 
 
 class LargeLayouts(TempDirCase):
-    """AC-37: each synthetic page converts in under 2 s.
+    """AC-37: each synthetic page converts in under 2 s on the development machine; `limit_s`
+    scales the limit to a slower one.
 
     The sizes make a quadratic regression visible: the scans these pages replaced took 2.3 s
-    and 2.7 s at half the size (measured 2026-12-09 on the development machine).
+    and 2.7 s at half the size. A pairwise scan planted in `_BoxIndex.candidates` takes 10.1 s,
+    12.3 s and 2.5 s on these pages; the fixed code 0.34 s, 0.22 s and 0.49 s (measured
+    2026-12-09 on the development machine).
     """
 
     LIMIT_S = 2.0
@@ -337,7 +341,8 @@ class LargeLayouts(TempDirCase):
         start = time.perf_counter()
         cli.render(path, "md")
         elapsed = time.perf_counter() - start
-        print(f"\n    {self.id().rsplit('.', 1)[-1]}: {elapsed:.2f} s", end="")
+        print(f"\n    {self.id().rsplit('.', 1)[-1]}: {elapsed:.2f} s, limit "
+              f"{limit_s(self.LIMIT_S):.1f} s", end="", flush=True)
         return elapsed
 
     def test_8000_elements_with_8000_unglued_ends(self):
@@ -350,7 +355,7 @@ class LargeLayouts(TempDirCase):
             x, y = 1 + (i % side) * 2.0, 1 + (i // side) * 1.0
             shapes_.append(b.line(10_000 + j, x + 0.55, y, x + 1.45, y, end_arrow=1))
         elapsed = self._convert(b.Page("P", shapes_, width=2 * side + 2, height=92))
-        self.assertLess(elapsed, self.LIMIT_S)
+        self.assertLess(elapsed, limit_s(self.LIMIT_S))
 
     def test_split_group_of_8000_members(self):
         kids = []
@@ -362,7 +367,7 @@ class LargeLayouts(TempDirCase):
         link = b.line(5, -3, -3, -1, -1, end_arrow=1)
         elapsed = self._convert(b.Page("P", [group, link], [(5, "EndX", 10)], width=110,
                                        height=80))
-        self.assertLess(elapsed, self.LIMIT_S)
+        self.assertLess(elapsed, limit_s(self.LIMIT_S))
 
     def test_8000_containers_without_references(self):
         shapes_, side = [], 90
@@ -372,7 +377,7 @@ class LargeLayouts(TempDirCase):
                                    extra=CONTAINER))
             shapes_.append(b.shape(200_000 + i, x=x, y=y, w=0.5, h=0.3, text=f"E{i}"))
         elapsed = self._convert(b.Page("P", shapes_, width=2 * side + 2, height=92))
-        self.assertLess(elapsed, self.LIMIT_S)
+        self.assertLess(elapsed, limit_s(self.LIMIT_S))
 
 
 if __name__ == "__main__":

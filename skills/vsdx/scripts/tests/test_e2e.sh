@@ -33,7 +33,9 @@ nok() { printf '  FAIL  %s\n        %s\n' "$1" "$2"; fail=$((fail+1)); }
 # exit 0: the "Ran N" count must be positive too.
 echo "== vsdx unit suite =="
 out="$("$PY" -I -m unittest discover -s vsdx2md/tests -t . 2>&1)"; unit_rc=$?
-echo "$out" | tail -n 4
+# A failure prints the whole output: its tail alone held only timing lines once, and the name
+# of the failing test never reached the CI log (PR #2, run 2).
+if [ "$unit_rc" -eq 0 ]; then echo "$out" | tail -n 8; else echo "$out"; fi
 if ! grep -qE '^Ran [1-9][0-9]* test' <<<"$out"; then
     nok "unit suite" "0 tests discovered in vsdx2md/tests"
 elif [ "$unit_rc" -eq 0 ]; then
