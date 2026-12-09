@@ -859,6 +859,10 @@ Added in revision 3:
 
 ## 9. Open questions
 
+> Closed 2026-12-09 by the user, after the merge: OQ-1 — one file per call; OQ-2 — the passport
+> lists structures and names no diagram family; OQ-3 — D12 and D13 stay. The follow-up work of
+> §8 is recorded in [`docs/office-skills-backlog.md`](../office-skills-backlog.md), section vsdx.
+
 - **OQ-1** — Should `vsdx2md.py` accept several input files in one call? Blocks: nothing in this
   task; one file per call matches `pptx2md.py` and `xlsx2md.py`. Owner: user.
 - **OQ-2** — Should the passport name a diagram family, such as "flowchart"? Blocks: nothing in
