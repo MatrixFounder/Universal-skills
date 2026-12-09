@@ -1,0 +1,23 @@
+{
+  "name": "vsdx",
+  "version": "1.0.0",
+  "description": "Visio .vsdx → citable Markdown/JSON graph (elements, links, lanes, themed arrows) + defect warnings + PNG fragment of chosen shapes",
+  "author": {
+    "name": "Sergey K.",
+    "email": "kuptsov.sergey@gmail.com"
+  },
+  "homepage": "https://github.com/MatrixFounder/Universal-skills",
+  "repository": "https://github.com/MatrixFounder/Universal-skills",
+  "license": "LicenseRef-Proprietary",
+  "keywords": [
+    "vsdx",
+    "visio",
+    "diagram",
+    "flowchart",
+    "swimlane",
+    "markdown",
+    "office"
+  ],
+  "category": "office",
+  "_generator": "sync-plugins.sh@universal-skills"
+}

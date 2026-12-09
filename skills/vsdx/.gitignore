@@ -1,0 +1,15 @@
+# vsdx skill — local runtime artifacts
+
+# Python — populated by `bash scripts/install.sh`
+scripts/.venv/
+__pycache__/
+*.pyc
+
+# Outputs of ad-hoc runs; the fixtures in examples/ stay tracked
+*.vsdx.partial
+*.png
+*.jpg
+!examples/**
+
+# OS cruft
+.DS_Store

@@ -8,6 +8,7 @@
 #   - python3 3.10+
 #   - soffice (LibreOffice; required by xlsx_recalc.py to populate cached
 #     formula values that openpyxl cannot compute itself)
+#   - pdftoppm + pdfinfo (Poppler; required by preview.py)
 #
 # Idempotent; safe to re-run.
 set -euo pipefail
@@ -57,6 +58,19 @@ else
     missing_host=1
 fi
 
+# --- pdftoppm and pdfinfo (Poppler; required by preview.py for every input) ---
+if command -v pdftoppm >/dev/null 2>&1 && command -v pdfinfo >/dev/null 2>&1; then
+    say "pdftoppm + pdfinfo: $(pdftoppm -v 2>&1 | head -1)"
+else
+    warn "pdftoppm or pdfinfo (Poppler) NOT FOUND on PATH."
+    warn "Required by:  preview.py"
+    warn "Install:"
+    warn "  macOS:   brew install poppler"
+    warn "  Debian:  sudo apt install poppler-utils"
+    warn "  Fedora:  sudo dnf install poppler-utils"
+    missing_host=1
+fi
+
 # --- Python venv ---
 if [ ! -x ".venv/bin/python" ]; then
     say "Creating Python venv at scripts/.venv/..."
@@ -85,7 +99,7 @@ echo ""
 if [ "$missing_host" -eq 0 ]; then
     say "All dependencies installed and verified."
 else
-    warn "Local deps OK, but soffice is missing (xlsx_recalc.py will fail until installed)."
+    warn "Local deps OK, but some host tools are missing (see warnings above)."
 fi
 echo ""
 say "Usage:"

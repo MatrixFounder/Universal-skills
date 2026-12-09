@@ -98,9 +98,11 @@ In scope (must replicate): everything under
 helpers/, shim/, tests/, schemas/README.md, schemas/fetch.sh,
 schemas/w3c/) plus `skills/docx/scripts/_soffice.py`.
 
-4-skill helpers (docx master → xlsx, pptx, pdf; `diff -q` each copy):
+5-skill helpers (docx master → xlsx, pptx, pdf, vsdx; `diff -q` each copy):
 `_errors.py`, `preview.py`, `_outside_links.py` (cuts external
-non-hyperlink relationships before LibreOffice draws a package, WI-037).
+non-hyperlink relationships before LibreOffice draws a package, WI-037),
+`_venv_bootstrap.py`. `preview.py` also draws `.vsdx`/`.vsdm` and refuses a
+CFB container under an OOXML or Visio name with exit 3 in every copy.
 docx → pptx only: `_zip_parts_only.js` (no ZIP folder entries, WI-038).
 
 Out of scope (docx-only, no replication): `skills/docx/scripts/docx_*.py`,
@@ -137,7 +139,7 @@ fetch → md → delete-HTML command. Env vars are `HTML_*` (hard rename, no ali
    breaks `diff -q` and forks). A smoke-test MUST assert `weasyprint` /
    `playwright` stay out of `sys.modules` after importing `web_clean`.
 3. **Shared helpers — MASTER = docx.** `_errors.py` + `_venv_bootstrap.py`
-   include `html` in their replication loop (4→5-skill). `_errors.py` covers
+   include `html` in their replication loop (six skills with `vsdx`). `_errors.py` covers
    BOTH machine channels: the `--json-errors` envelope on stderr and the JSON
    payload on stdout (`write_json_stdout` / `utf8_stdout` / `abandon_stdout`),
    because the caller's locale must not decide the bytes of either.
@@ -354,11 +356,11 @@ overstate what the code does.
 This repository uses a **split licensing model** (effective
 2026-04-25):
 
-- **Repository root** and all skills **except** the four office
+- **Repository root** and all skills **except** the office
   skills are **Apache-2.0** ([`LICENSE`](LICENSE)).
-- The **four office skills** — `skills/docx/`, `skills/xlsx/`,
-  `skills/pptx/`, `skills/pdf/` — are **Proprietary, All Rights
-  Reserved**, governed by their per-skill `LICENSE` and `NOTICE`
+- The **five office skills** — `skills/docx/`, `skills/xlsx/`,
+  `skills/pptx/`, `skills/pdf/` and `skills/vsdx/` (TASK 032, added
+  2026-12-09) — are **Proprietary, All Rights Reserved**, governed by their per-skill `LICENSE` and `NOTICE`
   files (e.g. [`skills/docx/LICENSE`](skills/docx/LICENSE)). Source
   is available for audit only; any use, execution, copying,
   modification, or distribution requires prior written permission.
@@ -374,7 +376,7 @@ both license scopes) and re-pointed from each office skill's
 `NOTICE` file. When you add a new external dependency, update
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) in the same
 commit. Do **not** alter or strip the per-skill `LICENSE` /
-`NOTICE` files in the four office skills.
+`NOTICE` files in the office skills.
 
 ---
 

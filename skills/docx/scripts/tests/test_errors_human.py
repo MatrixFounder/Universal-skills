@@ -6,8 +6,8 @@ the caller's locale (JSON is UTF-8 by RFC 8259 §8.1), while everything here
 must OBEY it — writing UTF-8 into a terminal that declared cp1252 is mojibake,
 not robustness.
 
-`_errors.py` is replicated byte-identically into xlsx, pptx, pdf and html
-(CLAUDE.md §2, docx is the master), so this file lives only in docx — the same
+`_errors.py` is replicated byte-identically into the skills that CLAUDE.md §2
+lists (docx is the master), so this file lives only in docx — the same
 placement `test_errors_stdout.py` uses.
 
 Three properties, in the order they were broken:

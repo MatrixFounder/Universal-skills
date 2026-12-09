@@ -40,8 +40,8 @@ single most common xlsx bug).
 - Structurally validate an `.xlsx` (relationships, content types, required parts, **package-layout allow-list** — every ZIP entry must live under `[Content_Types].xml`, `_rels/`, `xl/`, `docProps/`, or `customXml/` per ECMA-376 §11.3.10; catches scratch-file leaks that Excel refuses to open. With `--strict`, the package-layout warning is promoted to exit 1).
 - Reject password-protected and legacy `.xls` (CFB-container) inputs early in the **reader scripts** (`xlsx_recalc.py`, `xlsx_validate.py`, `xlsx_add_chart.py`, `office/validate.py`, `office/unpack.py`, `preview.py`) with a clear remediation message (exit 3) instead of a `BadZipFile` traceback. `csv2xlsx.py` and `office_passwd.py` are not gated — the former takes CSV/TSV input (no encryption to detect), the latter is the encryption tool itself.
 - Detect macro-enabled inputs (`.xlsm`, with `xl/vbaProject.bin`) and warn when the chosen output extension would silently drop the macros (`xlsm` → `xlsx`).
-- Render any `.xlsx`/`.xlsm`/`.pdf` (or peer-skill `.docx`/`.pptx`) into a single PNG-grid preview via `preview.py` (LibreOffice + Poppler).
-- Emit failures as machine-readable JSON to stderr with `--json-errors` (uniform across all four office skills).
+- Render any `.xlsx`/`.xlsm`/`.pdf` (or peer-skill `.docx`/`.pptx`/`.vsdx`) into a single PNG-grid preview via `preview.py` (LibreOffice + Poppler).
+- Emit failures as machine-readable JSON to stderr with `--json-errors` (uniform across all five office skills).
 - Set or remove a password on a `.xlsx`/`.docx`/`.pptx` (MS-OFB Agile, Office 2010+) via `office_passwd.py` — three modes: `--encrypt PASSWORD`, `--decrypt PASSWORD`, `--check` (exit 0 encrypted / 10 clean / 11 missing).
 
 ## 3. Execution Mode
@@ -64,7 +64,7 @@ single most common xlsx bug).
   - `python3 scripts/office/unpack.py INPUT.xlsx OUTDIR/`
   - `python3 scripts/office/pack.py INDIR/ OUTPUT.xlsx`
   - `python3 scripts/office/validate.py INPUT.xlsx [--strict] [--json]`
-  - `python3 scripts/preview.py INPUT OUTPUT.jpg [--cols 3] [--dpi 110] [--gap 12] [--padding 24] [--label-font-size 14] [--soffice-timeout 240] [--pdftoppm-timeout 60]`
+  - `python3 scripts/preview.py INPUT OUTPUT.jpg [--cols 3] [--dpi 110] [--gap 12] [--padding 24] [--label-font-size 14] [--max-pages 100] [--soffice-timeout 240] [--pdftoppm-timeout 60] [--json-errors]` — needs Poppler (`pdftoppm`, `pdfinfo`) for every input and LibreOffice for OOXML and Visio files. `--dpi` is 1..600; the first `--max-pages` pages are drawn. Before LibreOffice reads a package, every external link target is cut, hyperlinks included. Exit codes: `0` grid written, its path on stdout; `1` failure (`UnsafePackage` and `PreviewTooLarge` included); `2` usage; `3` a CFB container, or content that is not an OPC package, under an OOXML or Visio name; `6` `SelfOverwriteRefused` (OUTPUT names INPUT).
   - `python3 scripts/office_passwd.py INPUT [OUTPUT] (--encrypt PASSWORD | --decrypt PASSWORD | --check)` — pass `-` as PASSWORD to read it from stdin.
   - All scripts above accept `--json-errors` to emit failures as a single line of JSON on stderr (`{v, error, code, type?, details?}`). The schema version `v` is currently `1`; argparse usage errors are routed through the same envelope (`type:"UsageError"`).
 - **Inputs**: positional paths; optional flags per command.
@@ -258,7 +258,7 @@ comments as Excel-365 threaded comments instead of legacy bubbles, add
 - [scripts/xlsx_check_rules.py](scripts/xlsx_check_rules.py) — declarative business-rule validator. Reads YAML/JSON rules, emits `{ok, summary, findings}` envelope; pipes into `xlsx_add_comment.py --batch -`. Closed AST + ReDoS lint + billion-laughs alias rejection. Backed by [scripts/xlsx_check_rules/](scripts/xlsx_check_rules/) package.
 - [references/xlsx-rules-format.md](references/xlsx-rules-format.md) — full SPEC for `xlsx_check_rules.py`: rule shape, scope vocabulary, check vocabulary, AST safety, output envelope, exit codes, honest-scope catalogue, regression battery anchors.
 - [examples/check-rules-timesheet.json](examples/check-rules-timesheet.json) + [examples/check-rules-timesheet.xlsx](examples/check-rules-timesheet.xlsx) — worked SPEC §10 example, ready to run end-to-end (validate → pipe → annotate).
-- [scripts/preview.py](scripts/preview.py) — universal `INPUT → PNG-grid` renderer for `.xlsx`/`.xlsm`/`.docx`/`.pptx`/`.pdf`. Byte-identical across all four office skills.
+- [scripts/preview.py](scripts/preview.py) — universal `INPUT → PNG-grid` renderer for `.xlsx`/`.xlsm`/`.docx`/`.pptx`/`.vsdx`/`.pdf`. Byte-identical across all five office skills (docx, xlsx, pptx, pdf, vsdx).
 - [scripts/office_passwd.py](scripts/office_passwd.py) — set / remove / detect password protection on `.xlsx`/`.docx`/`.pptx` via msoffcrypto-tool (MS-OFB Agile, Office 2010+). Byte-identical across the three OOXML skills (not pdf — pdf has its own AcroForm encryption). Pass `-` as the password to read it from stdin.
 - [scripts/_errors.py](scripts/_errors.py) — `--json-errors` envelope helper (schema `v=1`).
 - [scripts/_soffice.py](scripts/_soffice.py) — LibreOffice subprocess wrapper.

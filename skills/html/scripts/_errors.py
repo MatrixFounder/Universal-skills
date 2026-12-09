@@ -30,9 +30,8 @@ locale exactly as its error envelope must. Both are machine channels, and
 Python encodes neither of them for you — see that function's docstring for
 the measurements.
 
-Replication: this file is byte-identical across five skills
-(`skills/docx/scripts/_errors.py`, `…/xlsx/…`, `…/pptx/…`, `…/pdf/…`,
-`…/html/…`). docx is the master copy.
+Replication: this file is byte-identical in every skill that CLAUDE.md §2
+lists for it. docx is the master copy.
 """
 from __future__ import annotations
 
@@ -289,7 +288,7 @@ def add_json_errors_argument(parser: argparse.ArgumentParser) -> None:
     type-conversion failures) through the same JSON envelope.
 
     Call this in every script's `main()` right after the parser is
-    constructed so the flag is uniform across the four skills.
+    constructed so the flag is uniform across the skills.
 
     Implementation note: argparse's built-in `parser.error` exits 2 with
     plain-text usage to stderr. That bypasses the JSON envelope and is

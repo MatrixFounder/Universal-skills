@@ -62,7 +62,7 @@ density; the skill's scripts encode those lessons once and keep them frozen acro
 | .pptx → Markdown + per-image OCR | `scripts/pptx2md.py --ocr` | Opt-in; system `tesseract`; `--ocr-denoise` for noise reduction (TASK 021) |
 | .pptx → PDF | `scripts/pptx_to_pdf.py` | LibreOffice headless; `--timeout` |
 | Thumbnail grid JPEG | `scripts/pptx_thumbnails.py` | pptx → LibreOffice PDF → Poppler → Pillow grid |
-| PNG-grid preview (universal) | `scripts/preview.py` | Handles .pptx/.pptm/.docx/.xlsx/.pdf; byte-identical across 4 office skills |
+| PNG-grid preview (universal) | `scripts/preview.py` | Handles .pptx/.pptm/.docx/.xlsx/.vsdx/.pdf; byte-identical across 5 office skills |
 | Drop orphan parts | `scripts/pptx_clean.py` | BFS over `.rels` graph; `--dry-run` previews |
 | Unpack OOXML to a directory | `scripts/office/unpack.py` | Shared office/ core; docx is master |
 | Repack OOXML from a directory | `scripts/office/pack.py` | Shared office/ core |

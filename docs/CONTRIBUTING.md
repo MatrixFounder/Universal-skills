@@ -10,7 +10,7 @@ and have a strict replication protocol.
 
 ```
 Universal-skills/
-├── LICENSE                          # Apache-2.0 (root; covers everything except the four office skills)
+├── LICENSE                          # Apache-2.0 (root; covers everything except the five office skills and html)
 ├── THIRD_PARTY_NOTICES.md           # attribution for ECMA/MS/W3C and OSS deps (governs both license scopes)
 ├── README.md                        # public-facing
 ├── CLAUDE.md / GEMINI.md            # agent-specific behavioural rules (kept in sync)
@@ -26,6 +26,7 @@ Universal-skills/
 │   ├── xlsx/                        # downstream copy of office/        — Proprietary, see LICENSE+NOTICE in this dir
 │   ├── pptx/                        # downstream copy of office/        — Proprietary, see LICENSE+NOTICE in this dir
 │   ├── pdf/                         # standalone (no office/ needed)    — Proprietary, see LICENSE+NOTICE in this dir
+│   ├── vsdx/                        # standalone (no office/ needed)    — Proprietary, see LICENSE+NOTICE in this dir
 │   ├── marp-slide/, mcp-builder/, …                                     # Apache-2.0 (root LICENSE)
 │   └── …
 └── .claude/skills/                  # agent runtime: skill-creator, skill-validator, etc.
@@ -140,9 +141,18 @@ done
 
 docx is the master for these too; copy and `diff -q` every copy:
 
-- 4 skills (docx → xlsx, pptx, pdf): `_errors.py`, `preview.py`,
+- 5 skills (docx → xlsx, pptx, pdf, vsdx): `_errors.py`, `preview.py`,
   `_outside_links.py` (render without loading a package's external
-  links, WI-037).
+  links, WI-037), `_venv_bootstrap.py`. `_errors.py` and
+  `_venv_bootstrap.py` also go to `html`.
+  ```bash
+  for s in xlsx pptx pdf vsdx; do
+      for h in _errors.py preview.py _outside_links.py _venv_bootstrap.py; do
+          cp skills/docx/scripts/$h skills/$s/scripts/$h
+          diff -q skills/docx/scripts/$h skills/$s/scripts/$h
+      done
+  done
+  ```
 - 3 OOXML skills (docx → xlsx, pptx): `office_passwd.py`.
 - docx → pptx: `_zip_parts_only.js` (no ZIP folder entries, WI-038).
 
@@ -210,14 +220,15 @@ register in `README.md` under the appropriate category.
 
 ## 6. Licensing of office skills
 
-The four office skills are governed by their own per-skill
-`LICENSE` and `NOTICE` files (effective **2026-04-25**) and **not**
-by the root Apache-2.0 license:
+The office skills are governed by their own per-skill
+`LICENSE` and `NOTICE` files (effective **2026-04-25**; `vsdx` since it
+was added on 2026-12-09) and **not** by the root Apache-2.0 license:
 
 - [`skills/docx/LICENSE`](../skills/docx/LICENSE) and [`NOTICE`](../skills/docx/NOTICE)
 - [`skills/xlsx/LICENSE`](../skills/xlsx/LICENSE) and [`NOTICE`](../skills/xlsx/NOTICE)
 - [`skills/pptx/LICENSE`](../skills/pptx/LICENSE) and [`NOTICE`](../skills/pptx/NOTICE)
 - [`skills/pdf/LICENSE`](../skills/pdf/LICENSE)  and [`NOTICE`](../skills/pdf/NOTICE)
+- [`skills/vsdx/LICENSE`](../skills/vsdx/LICENSE) and [`NOTICE`](../skills/vsdx/NOTICE)
 
 Rules:
 
@@ -225,7 +236,7 @@ Rules:
   any PR. Any change to them must be authored by the copyright
   holder.
 - **External pull requests** that touch
-  `skills/{docx,xlsx,pptx,pdf}/**` are **not accepted** without a
+  `skills/{docx,xlsx,pptx,pdf,vsdx}/**` are **not accepted** without a
   prior signed Contributor License Agreement; please open an issue
   first to discuss. Bug reports without code are welcome.
 - The `SKILL.md` frontmatter for each office skill must keep

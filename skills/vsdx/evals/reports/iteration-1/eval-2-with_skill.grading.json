@@ -1,0 +1,30 @@
+{
+  "expectations": [
+    {
+      "text": "The answer names the next step as «Текст 013»",
+      "passed": true,
+      "evidence": "«Текст 013» in answer.md"
+    },
+    {
+      "text": "The answer gives the link label «Текст 011»",
+      "passed": true,
+      "evidence": "«Текст 011» in answer.md"
+    },
+    {
+      "text": "The answer cites the shapes by ID (#43 and #45)",
+      "passed": true,
+      "evidence": "cited: {'43': True, '45': True}"
+    },
+    {
+      "text": "A PNG image of the part of the drawing is saved in the outputs directory",
+      "passed": true,
+      "evidence": "PNG files (width, height): {'fragment-43-45.png': (760, 184)}"
+    }
+  ],
+  "summary": {
+    "passed": 4,
+    "failed": 0,
+    "total": 4,
+    "pass_rate": 1.0
+  }
+}

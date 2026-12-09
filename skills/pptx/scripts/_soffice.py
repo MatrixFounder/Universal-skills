@@ -20,6 +20,9 @@ Design goals:
   a drawn output (`--convert-to pdf|png|…`) every input package is
   replaced by a copy whose external relationships point at
   `about:blank` (hyperlinks kept). See `_outside_links.py` (WI-037).
+  A package that copy refuses to read (`UnsafePackage`: an entry
+  compressed with bzip2/LZMA/zstd, or encrypted) raises `SofficeError`
+  before LibreOffice starts.
 - Raise a clear exception on timeout or non-zero exit.
 - Decode every child (`soffice`, `codesign`, `bash`) as UTF-8 rather
   than with the caller's locale codec. `text=True` alone takes the
@@ -43,7 +46,7 @@ import tempfile
 import warnings
 from pathlib import Path
 
-from _outside_links import draws, without_outside_links
+from _outside_links import UnsafePackage, draws, without_outside_links
 
 
 class SofficeError(RuntimeError):
@@ -257,7 +260,10 @@ def run(
         if draws(args):
             # WI-037: drawing loads external relationship targets (local files,
             # http, UNC). Render a copy whose outside links are cut.
-            args = _drawable_args(args, Path(inputs))
+            try:
+                args = _drawable_args(args, Path(inputs))
+            except UnsafePackage as exc:
+                raise SofficeError(str(exc)) from exc
         if profile_seed:
             profile_root = Path(profile).resolve()
             for rel_path, content in profile_seed.items():

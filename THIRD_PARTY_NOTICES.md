@@ -65,7 +65,7 @@ None are bundled in this repository.
 | `python-dateutil` | Apache-2.0 / BSD-3-Clause dual-licensed | xlsx (`--treat-text-as-date` opt-in date parser; xlsx-7) |
 | `ruamel.yaml` | MIT | xlsx (YAML 1.2 loader with event-stream alias rejection — PyYAML's `safe_load` does NOT block alias expansion; xlsx-7) |
 | `python-pptx` | MIT | pptx (presentation manipulation) |
-| `Pillow` | HPND | pptx (image composition for thumbnails); design-md (**optional** image decoding for `extract-palette` — without it the script falls back to its own stdlib PNG decoder) |
+| `Pillow` | HPND | pptx (image composition for thumbnails); vsdx (fragment crops, preview grids); design-md (**optional** image decoding for `extract-palette` — without it the script falls back to its own stdlib PNG decoder) |
 | `pypdf` | BSD-3-Clause | pdf (merge, split, metadata) |
 | `pdfplumber` | MIT | pdf (layout-aware text/table extraction) |
 | `weasyprint` | BSD-3-Clause | pdf (Markdown/HTML → PDF) |
@@ -105,8 +105,8 @@ this repository.
 
 | Tool | License | Used by |
 |---|---|---|
-| LibreOffice (`soffice`) | MPL-2.0 | docx (accept changes), xlsx (recalc), pptx (convert to PDF, thumbnails) |
-| Poppler (`pdftoppm`) | GPL-2.0-or-later | pptx (thumbnails) |
+| LibreOffice (`soffice`) | MPL-2.0 | docx (accept changes), xlsx (recalc), pptx (convert to PDF, thumbnails), vsdx (page → PDF: fragment, preview) |
+| Poppler (`pdftoppm`, `pdfinfo`) | GPL-2.0-or-later | pptx (thumbnails); vsdx (`pdfinfo` page size and `pdftoppm` crop in `vsdx_fragment.py`) |
 | Pandoc | GPL-2.0-or-later | optional alternative paths in docx/pdf |
 | Tesseract OCR (`tesseract`) | Apache-2.0 | pdf (OCR engine behind `pdf_ocr.py`); pptx (OCR engine behind `pptx2md.py --ocr`, called directly per image — NOT via ocrmypdf/ghostscript). Soft-optional; needs the `eng`+`rus` language data |
 | Ghostscript (`gs`) | AGPL-3.0-or-later | pdf (PDF rasterize/repair invoked by `ocrmypdf` for `pdf_ocr.py`; soft-optional) |

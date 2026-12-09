@@ -14,7 +14,7 @@ authored by `xlsx-8a-05` (TASK 011) and cross-linked from
 
 ## 1. Trust boundary statement
 
-The four office skills (`docx`, `xlsx`, `pptx`, `pdf`) are
+The office skills (`docx`, `xlsx`, `pptx`, `pdf`, `vsdx`) are
 **workstation-grade office automation tools**, not multi-tenant
 SaaS components. The threat model assumes:
 

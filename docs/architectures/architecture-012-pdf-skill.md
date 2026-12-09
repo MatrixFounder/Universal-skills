@@ -39,7 +39,7 @@ The skill deliberately does NOT ship:
 | Fill AcroForm | `scripts/pdf_fill_form.py` | pypdf | Three modes: `--check` (form-type triage, exit 0/11/12), `--extract-fields` (field schema JSON), fill mode (DATA.json → OUT.pdf, optional `--flatten`). XFA detected and refused. |
 | Extract text + tables (JSON dump) | `scripts/pdf_extract.py` | pdfplumber | Structured per-page dump (NOT Markdown). Scan detection: exits 10 (`DocumentScanned`) when whole document is image-only. Font-relative word-split (`--x-tolerance-ratio`, default 0.15) for LaTeX/academic PDFs. |
 | OCR scanned PDF | `scripts/pdf_ocr.py` | ocrmypdf (soft-optional), tesseract, ghostscript | Overlays invisible text layer on raster pages. Default `eng+rus`. `--skip-text` default skips pages that already have a text layer. Soft-optional: absent engine → `OcrEngineUnavailable` envelope. |
-| Preview as PNG-grid | `scripts/preview.py` | Pillow, Poppler (`pdftoppm`), LibreOffice for OOXML | Byte-identical across all four office skills. `.pdf` → Poppler directly; `.docx`/`.xlsx`/`.pptx` → LibreOffice → Poppler. |
+| Preview as PNG-grid | `scripts/preview.py` | Pillow, Poppler (`pdftoppm`, `pdfinfo`), LibreOffice for OOXML and Visio | Byte-identical across all five office skills (docx, xlsx, pptx, pdf, vsdx). `.pdf` → Poppler directly; `.docx`/`.xlsx`/`.pptx`/`.vsdx` → LibreOffice → Poppler. |
 
 ---
 
@@ -256,7 +256,7 @@ All scripts share the `_errors.py` envelope (schema `v=1`):
 | `python3 scripts/pdf_fill_form.py --check INPUT.pdf` | `--extract-fields INPUT.pdf -o FIELDS.json`, fill mode `INPUT.pdf DATA.json -o OUT.pdf [--flatten]`, `--json-errors` | 0 AcroForm, 10 fill error, 11 XFA, 12 no-form, 13 OutputWriteFailed |
 | `python3 scripts/pdf_extract.py INPUT.pdf` | `-o OUT.json`, `--layout`, `--password PW`, `--x-tolerance-ratio R`, `--json-errors` | 0 ok, 1 fail, 2 usage, 6 SelfOverwrite, 10 DocumentScanned |
 | `python3 scripts/pdf_ocr.py INPUT.pdf OUTPUT.pdf` | `--lang eng+rus`, `--skip-text\|--redo-ocr\|--force-ocr`, `--sidecar PATH.txt`, `--jobs N`, `--password PW`, `--deskew`, `--rotate-pages`, `--clean`, `--json-errors` | 0 ok, 1 fail (OcrEngineUnavailable/LanguagePackMissing/EncryptedInput/etc.), 2 usage, 6 SelfOverwriteRefused |
-| `python3 scripts/preview.py INPUT OUTPUT.jpg` | `--cols 3`, `--dpi 110`, `--gap 12`, `--padding 24`, `--label-font-size 14`, `--soffice-timeout 240`, `--pdftoppm-timeout 60`, `--json-errors` | 0 ok, 1 fail |
+| `python3 scripts/preview.py INPUT OUTPUT.jpg` | `--cols 3`, `--dpi 110` (1..600), `--gap 12`, `--padding 24`, `--label-font-size 14`, `--max-pages 100`, `--soffice-timeout 240`, `--pdftoppm-timeout 60`, `--json-errors` | 0 ok, 1 fail (incl. `UnsafePackage`, `PreviewTooLarge`), 2 usage, 3 CFB container or not an OPC package under an OOXML/Visio name, 6 SelfOverwriteRefused |
 
 ### 5.2 Environment variables
 
@@ -283,10 +283,11 @@ All scripts share the `_errors.py` envelope (schema `v=1`):
 
 ### 6.1 Shared helpers — replication
 
-Three files are byte-identical across all four office skills (`docx`, `xlsx`, `pptx`, `pdf`); docx is the master:
+Four files are byte-identical across all five office skills (`docx`, `xlsx`, `pptx`, `pdf`, `vsdx`); docx is the master:
 
 - `_errors.py` — `--json-errors` envelope helper (schema `v=1`). All eight pdf CLIs use it.
 - `preview.py` — universal PNG-grid renderer.
+- `_outside_links.py` — points external relationships at `about:blank` and refuses unsafe packages before LibreOffice reads them (WI-037).
 - `_venv_bootstrap.py` — re-exec into `scripts/.venv` so `python3 scripts/X.py` always finds the venv regardless of the active interpreter.
 
 The pdf skill does NOT have `_soffice.py` or `office/` — those are OOXML-only (docx/xlsx/pptx master). `office_passwd.py` is absent from pdf for the same reason (pdf encryption is handled directly by `pypdf.PdfWriter.encrypt`, not by the OOXML msoffcrypto path).

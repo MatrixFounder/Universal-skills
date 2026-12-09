@@ -10,6 +10,7 @@ on:
       - "skills/pptx/**"
       - "skills/pdf/**"
       - "skills/html/**"
+      - "skills/vsdx/**"
       # design-md has no office code, but the `harness` job below covers
       # its suite too, so a design-md-only PR must still trigger this
       # workflow or that guard is unreachable for it.
@@ -38,7 +39,7 @@ jobs:
         # html (formerly html2md) participates in the same install.sh → validate_skill →
         # E2E matrix. Its tests/test_e2e.sh runs the unit/e2e suite AND the two-master
         # `diff -q` replication gate (G-1/G-2 — pdf→web_clean, docx→html2md_core.js/_errors/_venv).
-        skill: [docx, xlsx, pptx, pdf, html]
+        skill: [docx, xlsx, pptx, pdf, html, vsdx]
     runs-on: ubuntu-22.04
     env:
       STRICT_VISUAL: "1"

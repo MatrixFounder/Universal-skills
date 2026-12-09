@@ -375,7 +375,7 @@ Each `soffice` invocation uses a throwaway user profile directory (`tempfile.Tem
 
 ### Licensing
 
-All four office skills and the `html` skill are **Proprietary, All Rights Reserved**, governed by their per-skill `LICENSE` and `NOTICE` files. Source is available for audit only; any use, execution, copying, modification, or distribution requires prior written permission. The root repository `LICENSE` (Apache-2.0) does **not** cover these skills. Third-party attributions (ECMA-376/W3C/Microsoft schemas, `msoffcrypto-tool`, `defusedxml`, `lxml`) are recorded in the root `THIRD_PARTY_NOTICES.md`.
+All five office skills (`docx`, `xlsx`, `pptx`, `pdf`, `vsdx`) and the `html` skill are **Proprietary, All Rights Reserved**, governed by their per-skill `LICENSE` and `NOTICE` files. Source is available for audit only; any use, execution, copying, modification, or distribution requires prior written permission. The root repository `LICENSE` (Apache-2.0) does **not** cover these skills. Third-party attributions (ECMA-376/W3C/Microsoft schemas, `msoffcrypto-tool`, `defusedxml`, `lxml`) are recorded in the root `THIRD_PARTY_NOTICES.md`.
 
 ---
 

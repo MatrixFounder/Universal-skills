@@ -1,0 +1,520 @@
+# Strings the committed fixtures may carry besides «Текст NNN» placeholders (TASK 032 R11.7).
+# Read by vsdx2md/tests/test_fixture_text.py. A line that starts with "#" is a comment; a line
+# that starts with "re:" is a regular expression the whole line must match; any other line is
+# an exact string. Every exact string below is shipped by Microsoft Visio stencils, templates,
+# themes or validation rules, or is a technical value. Each "re:" line follows a comment that
+# names its source, uses ASCII character classes only and matches none of the test's probe
+# strings. Add a line only after checking that it is such a string; text the anonymizer missed
+# is fixed in anonymize_vsdx.py instead.
+#
+# Technical values
+# Colours: ColorEntry RGB and the colour cells (FillForegnd, LineColor, GradientStopColor)
+re:#[0-9A-Fa-f]{6}
+# Numbers in exponent form: geometry cells X, Y, C, D (Visio writes 1.5E-6)
+re:-?\d+(\.\d+)?([Ee][-+]?\d+)?
+# GUIDs: UniqueID, BaseID, the fmtid of docProps/custom.xml, the uri of DrawingML extensions
+re:\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}
+# Language tags: the LangID and DocLangID cells, dc:language of docProps/core.xml
+re:[a-z]{2}-[A-Z]{2}
+# Help topics: the HelpTopic cell of Microsoft stencil masters
+re:Vis_[A-Za-z0-9_]+\.chm!#\d+
+# Part paths: the Target of package relationships
+re:(\.\./)?[A-Za-z0-9_/]+\.xml
+# Area units: User values in square millimetres or points
+re:\d+(MM|PT)\^2
+# Style arguments of the cross-functional flowchart add-on in User values
+re:(, )?/stg\d=[\d,]*(, /stg\d=[\d,]*)*
+# Add-on command arguments: EventItem TargetArgs, RUNADDONWARGS literals of EventDrop cells
+re:/cmd=\d+
+# The docProps date of R11.5, cell booleans and the Themed value
+2026-01-01T00:00:00Z
+true
+false
+Themed
+# Schema values: Window ContainerType and WindowType, the baseType of docProps vectors
+Drawing
+Page
+Stencil
+lpstr
+variant
+#
+# Branch words the anonymizer keeps (R11.5)
+Да
+Нет
+Выход
+#
+# Microsoft stencil, template, theme and validation strings
+%Сво&йства
+&По размеру текста
+&Размер по умолчанию
+&Углы по горизонтали
+(C) Корпорация Майкрософт, 2001. Все права защищены.
+(c) Корпорация Майкрософт (Microsoft Corporation), 2012.  Все права защищены.
+;Не начато;Выполняется;Завершено;Отложено;Ожидается ввод
+;Не начато;Выполняется;Завершено;Отложено;Ожидаются сведения
+<no master>
+<образец отсутствует>
+AGGCOUNT(CONNECTEDSHAPES(0)) > 0
+AGGCOUNT(FILTERSET(SHAPESONPAGE(), "AND(OR(HASCATEGORY(""Start/End""),STRSAME(LEFT(MASTERNAME(750),9),""Start/End""),STRSAME(LEFT(MASTERNAME(750),10),""Terminator"")),AGGCOUNT(CONNECTEDSHAPES(1))>0)")) > 0
+AGGCOUNT(FILTERSET(SHAPESONPAGE(), "AND(OR(HASCATEGORY(""Start/End""),STRSAME(LEFT(MASTERNAME(750),9),""Start/End""),STRSAME(LEFT(MASTERNAME(750),10),""Terminator"")),AGGCOUNT(CONNECTEDSHAPES(2))>0)")) > 0
+AGGCOUNT(FILTERSET(SHAPESONPAGE(), "OR(HASCATEGORY(""Flowchart""),ONLAYER(""Flowchart""))")) > 0
+AGGCOUNT(FILTERSET(SHAPESONPAGE(),"AND(OR(HASCATEGORY(""Flowchart""),ONLAYER(""Flowchart"")),AGGCOUNT(FILTERSET(PARENTCONTAINERS(),""HASCATEGORY(""""Swimlane"""")""))=0)"))=0
+AGGCOUNT(FILTERSET(SHAPESONPAGE(),"HASCATEGORY(""Swimlane"")"))>0
+AGGCOUNT(GLUEDSHAPES(0)) = 0
+AGGCOUNT(GLUEDSHAPES(1)) > 0
+AGGCOUNT(GLUEDSHAPES(2)) > 0
+AGGCOUNT(GLUEDSHAPES(2)) > 1
+AND(AGGCOUNT(GLUEDSHAPES(4)) = 1, AGGCOUNT(GLUEDSHAPES(5)) = 1)
+AND(OR(HASCATEGORY("Flowchart"),ONLAYER("Flowchart")),NOT(OR(HASCATEGORY("Start/End"),STRSAME(LEFT(MASTERNAME(750),9),"Start/End"),STRSAME(LEFT(MASTERNAME(750),10),"Terminator"))))
+ARROWS_M.vssx
+AccentColor
+AngToControl
+AntiScale
+Arial
+AsianFont
+BASIC_M.vssx
+BackgroundColor
+Basic
+Block Normal
+BotLeftOffset
+BotLeftType
+BotRightOffset
+BotRightType
+Bottom
+Bottom;Right;Top;Left
+BuildNumberCreated
+BuildNumberEdited
+C:\Program Files\Microsoft Office 15\Root\Office15\visio content\1049\XFUNC_M.VSTX
+C:\Program Files\Microsoft Office\Office15\visio content\1049\BASFLO_M.VSSX
+C:\Program Files\Microsoft Office\Office15\visio content\1049\XFUNC_M.VSSX
+C:\Program Files\Microsoft Office\root\Office16\visio content\1049\BASIC_M.vssx
+CFF Container
+CFF Container;CFF List;Phase;NonCFF
+CFF Container;CFF List;Swimlane;Phase;NonCFF
+CFF Container;DoNotContain
+CFF List
+CFF List;DoNotContain
+CFF14
+CFFStyle
+CFFVertical
+CStyle
+CTypeBotLeftSnip
+CTypeBotRightSnip
+CTypeTopLeftSnip
+CTypeTopRightSnip
+Calibri
+Capsule Callout
+Chevron Step
+Circle
+ComplexFont
+Connector
+ConnectorBegin
+ConnectorBeginSize
+ConnectorColor
+ConnectorEnd
+ConnectorEndSize
+ConnectorPattern
+ConnectorRounding
+ConnectorTransparency
+ConnectorWeight
+Container
+ControlDistFromCorner
+ControlX
+ControlY
+Copyright (c) 2009 Microsoft Corporation.  All rights reserved.
+Copyright (c) 2012 Microsoft Corporation.  All rights reserved.
+Copyright 2001 Microsoft Corporation.  All rights reserved.
+Cordia New
+CornerLockDiag
+CornerLockHoriz
+CornerLockVert
+CornerType
+Cost
+CrossFunctional
+Custom 4
+DaunPenh
+DefaultHeight
+DefaultWidth
+Diamond
+DokChampa
+Drag onto the page.
+Drag the shape onto the drawing page.
+Dynamic connector
+Ellipse
+Ellipse.12
+EndDate
+EndWithoutTerminator
+Estrangelo Edessa
+Euphemia
+FillBkgnd
+FillColor
+FillColor2
+FillForegnd
+FillForegndTrans
+FillGradientEnabled
+FillPattern
+FillTransparency
+FirstHeadingExtend
+FlipX
+Flow Normal
+Flowchart
+Folded Corner
+Function
+Gautami
+GridRounding
+Guide
+Gulim
+HAlign
+HSide
+HTxtMargin
+Heading
+HeadingAlign
+HeadingPos
+HeadingSide
+HeadingSpan
+Inset
+InsetX
+InsetY
+IsMetric
+Iskoola Pota
+Kalinga
+Kartika
+Latha
+LatinFont
+Left
+LineColor
+LinePattern
+LineRounding
+LineTransparency
+LineWeight
+Linecolor
+List
+ListDirection
+LockDiag
+LockHoriz
+LockVert
+MS PGothic
+MV Boli
+Mangal
+Microsoft Himalaya
+Microsoft JhengHei
+Microsoft Uighur
+Microsoft Visio
+Microsoft Yi Baiti
+MinHeight
+Modern Callout 1
+Modern Callout 2
+Mongolian Baiti
+Multi-level Chevron Process
+NETWORK SHAPE PROPERTIES
+NOT(AND(AGGCOUNT(CONNECTEDSHAPES(1))>0,AGGCOUNT(CONNECTEDSHAPES(2))>0))
+NOT(OR(HASCATEGORY("Flowchart"),ONLAYER("Flowchart")))
+NOT(STRSAME(SHAPETEXT(TheText), ""))
+No Style
+NoEndTerminator
+NoShapeText
+NoStartTerminator
+NonFlowchartShape
+None
+Normal
+Nyala
+OR(HASCATEGORY("Decision"),STRSAME(LEFT(MASTERNAME(750),8),"Decision"))
+OR(HASCATEGORY("Flowchart"),ONLAYER("Flowchart"))
+OR(HASCATEGORY("Start/End"),STRSAME(LEFT(MASTERNAME(750),9),"Start/End"),STRSAME(LEFT(MASTERNAME(750),10),"Terminator"))
+On-page reference
+OutsideCFF
+Owner
+Page-1
+Phase
+Phase List
+Phase;DoNotContain
+Pin Callout 2
+Plantagenet Cherokee
+Process
+Process Level
+ProcessNumber
+ROLE()=1
+RTL
+Raavi
+Rectangle
+Rectangle Callout 2
+Reposition Text
+ResizeTxtHeight
+ResizeWithText
+Right
+Rounding
+Row_1
+Row_10
+Row_11
+Row_2
+Row_3
+Row_4
+Row_5
+Row_6
+Row_7
+Row_8
+Row_9
+Scale
+Separator
+Separator (vertical)
+SetDefaultSize
+ShadowColor
+ShadowDirection
+ShadowMagnification
+ShadowStyle
+ShadowTransparency
+ShadowType
+ShadowXOffset
+ShadowYOffset
+Shruti
+Snip Corner Rectangle
+Start/End
+StartDate
+StartWithoutTerminator
+Status
+Swimlane
+Swimlane (vertical)
+Swimlane List
+Swimlane;DoNotContain
+SwimlaneHeadingSize
+SwimlaneListGUID
+Sylfaen
+T
+TerminatorInMiddle
+Text Only
+TextColor
+TheDoc
+Theme
+Theme Colors.1
+Theme Colors.2
+Theme Colors.3
+Theme Colors.4
+Theme Colors.5
+Theme Colors.6
+This connector automatically routes between the shapes it connects.
+TimeEdited
+Times New Roman
+TooFewOutConns
+Top
+TopLeftOffset
+TopLeftType
+TopRightOffset
+TopRightType
+Tunga
+UnconnectedShape
+UngluedConnector
+UseGroupGradient
+User.ResizeTxtHeight
+Vrinda
+XFoldLength
+YFoldLength
+_VPID_ALTERNATENAMES
+accentcolor
+accentcolor2
+accentcolor3
+accentcolor4
+accentcolor6
+ba_dec_cal_m.vssx
+basflo_m.vssx
+basic,shape,geometry,circular,round,curve,oval
+block_m.vssx
+box,rectangle,basic
+dark
+in
+msvConvertTheme
+msvLayoutIncludeSubshapes
+msvNoAutoConnect
+msvSDContainerExcludedCategories
+msvSDContainerHeadingEdge
+msvSDContainerLocked
+msvSDContainerMargin
+msvSDContainerNoHighlight
+msvSDContainerNoRibbon
+msvSDContainerRequiredCategories
+msvSDContainerResize
+msvSDContainerStyle
+msvSDContainerStyleCount
+msvSDListAlignment
+msvSDListDirection
+msvSDListItemMaster
+msvSDListNoReorder
+msvSDListRequiredCategories
+msvSDListSpacing
+msvSDMembersOnHiddenLayer
+msvShapeCategories
+msvStructureType
+msvTheme
+msvThemeAccentColor
+msvThemeAccentColor2
+msvThemeAccentColor3
+msvThemeAccentColor4
+msvThemeAccentColor5
+msvThemeBackgroundColor
+msvThemeColors
+msvThemeConnectorColor
+msvThemeEffects
+msvThemeFillColor
+msvThemeFillColor2
+msvThemeInfo
+msvThemeLineColor
+msvThemeOrder
+msvThemeShadowColor
+msvThemeTextColor
+msvThemeType
+numLanes
+process_m.vssx
+scale
+visAutoExpand
+visCFFHeadingPos
+visCFFSettings
+visCFFSingleLaneShowAll
+visCFFStyle
+visDirection
+visFlowchartType
+visHeadingHeight
+visHeadingText
+visMargins
+visMasterStencil
+visNavOrder
+visRotateLabel
+visShowPhase
+visShowTitle
+visUSEType
+visV14CFF
+visVersion
+xfunc_m.vss
+Блок-схема
+Блок-схема не заканчивается начальной или завершающей фигурой.
+Блок-схема не начинается с начальной или завершающей фигуры.
+Блокировка
+Блокировка &Углы по горизонтали
+Блокировка Углы по &диагонали
+Блокировка Углы по ве&ртикали
+Владелец
+Выноска с булавкой 2
+Выноска с капсулой
+Дата начала
+Дата окончания
+Динамическая соединительная линия
+Динамическая соединительная линия.43
+Дорожка
+Дорожка (вертикальная)
+Дорожка (вертикальная).15
+Загнутый угол
+Изменить положение зубца
+Изменить положение текста
+Изменить толщину уровня
+Контейнер
+Контейнер CFF
+Контейнер CFF.8
+Концентрический слой 2
+Концентрический,круг,слой,кольцо,кольцо,внутренний,трубка,средний
+Круг
+Многоуровневый уголковый процесс
+Начало/конец
+Начало/конец.41
+Начальная или завершающая фигура имеет как входящие, так и исходящие соединители.
+Нет стиля
+Номер процесса
+Образец
+Образцы
+Обычный
+Обычный поток
+Перетащите на страницу
+Перетащите на страницу.
+Перетащите фигуру на страницу для добавления вертикального разделителя между этапами на горизонтальной функциональной блок-схеме.
+Перетащите фигуру на страницу для добавления горизонтального разделителя между этапами на вертикальной функциональной блок-схеме.
+Перетащите фигуру на страницу для добавления новой вертикальной дорожки или новой вертикальной функциональной блок-схемы. Дорожки служат для упорядочения шагов процесса.
+Перетащите фигуру на страницу для добавления новой горизонтальной дорожки или новой горизонтальной функциональной блок-схемы. Дорожки служат для упорядочения шагов процесса.
+Перетащите фигуру на страницу для обозначения начала или конца блок-схемы программы.
+Перетащите фигуру на страницу для создания гиперссылки из одного процесса на другой, расположенный на той же странице.
+Перетащите фигуру на страницу документа.
+Перетащите фигуру на страницу, а затем введите текст.
+Перетащите фигуру на страницу, затем с помощью желтых квадратов измените ее.
+Перетащите фигуру на страницу, чтобы создать второй слой концентрических кругов.
+Перетащите фигуру на страницу.
+По разм&еру текста
+Поле с автоподбором высоты
+Положение зубца
+Положение угла
+Пользовательская 4
+Присоединенная фигура не распознана как фигура блок-схемы.
+Проверка правильности соединения фигур блок-схемы.
+Простая
+Процесс
+Процесс.0
+Процесс.40
+Прямоугольная выноска 2
+Прямоугольник
+Прямоугольник с усеченными углами
+Разблокировать
+Разделитель
+Разделитель (вертикальный)
+Разделитель (вертикальный).20
+Разделитель (вертикальный).37
+Размер фрагмента
+Ромб
+Св&ерху справа
+Св&ерху справа Скругленный
+Свер&ху слева
+Свер&ху слева Скругленный
+Связь
+Скругленный
+Сни&зу справа
+Сни&зу справа Скругленный
+Снизу с&лева
+Снизу с&лева Скругленный
+Современная выноска 1
+Современная выноска 2
+Соединитель не приклеен с обоих концов.
+Соединительная линия
+Состояние
+Список дорожек
+Список дорожек.11
+Список этапов
+Список этапов.12
+Ссылка на текущую страницу
+Ссылка на текущую страницу.42
+Стандартная
+Стоимость
+Страница-1
+Страница-2 (2)
+Страницы
+Текст
+Тема
+Тема Office
+Тип угла
+Толщина
+Только текст
+Углы по &диагонали
+Углы по ве&ртикали
+Фигура блок-схемы не имеет входящих соединителей и не является начальной или завершающей фигурой.
+Фигура блок-схемы не имеет исходящих соединителей и не является начальной или завершающей фигурой.
+Фигура блок-схемы не имеет текстовой подписи.
+Фигура блок-схемы не соединена ни с одной другой фигурой.
+Фигура решения должна иметь более одного исходящего соединителя.
+Фигуры блок-схемы должны принадлежать дорожке.
+Фрагмент
+Функциональная
+Функция
+высота,поле,текст,перенос,примечания
+дорожка,X,перекрестная,функциональная,блок-схема,блок,схема,полоса,бизнес,процесс
+дорожка,полоса,x,перекрестная,функциональная,блок-схема,блок,полоса,бизнес,процесс,подпроцесс,единица,группа,подпроцесс,по вертикали
+заметка,Клейкая,записка-,стикер,комментарий
+на,страница,ссылка,перекрестная,гиперссылка,ссылка,переход,процесс,продолжение,блок-схема,простая,информация,поток,данные,бизнес,шесть,6,сигма,ISO,9000
+оконечная фигура,остановка,начало,конец,начальная,завершение,начало,программа,поток,простой,блок-схема,информация,данные,бизнес,процесс,шесть,6,сигма,ISO,9000
+основная,выноска,Булавка
+основная,выноска,капсула
+основная,выноска,прямоугольник
+основная,выноска,современный
+основной,форма,геометрия,круглый,круг
+основной,форма,геометрия,многоугольник,прямоугольник,правый,угол,четырехсторонний
+основной,форма,геометрия,трапеция,параллельная линия,четырехугольник,четырехсторонний
+основной,форма,многоугольник,восьмиугольник,четыре,стороны,вырезать,прямой,край
+подготовка,изменение,процесс,простая,блок-схема,информация,поток,данные,бизнес,шесть,6,сигма,ISO,9000
+процесс,функция,задача,простая,блок-схема,поток,данные,процесс,соединитель,связь,бизнес,процесс,шесть,6,сигма,ISO,9000
+процесс,функция,процедура,действие,задача,простой,блок-схема,поток,данные,бизнес,шесть,6,сигма,ISO,9000
+уголковый,многоуровневый,процесс,фигура,горизонтельный,список
+этап,разделитель,граница,X,перекрестная,функциональная,блок-схема,блок,схема,дорожка,бизнес,процесс
+этап,разделитель,граница,x,перекрестная,функциональная,блок-схема,блок,полоса,бизнес,процесс,дорожка,полоса,подпроцесс,единица,группа,подпроцесс,по вертикали
+黑体

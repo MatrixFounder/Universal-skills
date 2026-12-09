@@ -1,10 +1,14 @@
 """WI-037 — rendering an untrusted package must not load its outside links.
 
 Unit tests for `_outside_links.py` (the master copy; replicated with
-`preview.py` to xlsx/pptx/pdf) plus integration tests that render a .docx
+`preview.py` to xlsx/pptx/pdf/vsdx) plus integration tests that render a .docx
 whose picture is linked to a local file, through both render paths:
 `_soffice.convert_to` and `preview._convert_via_soffice`. The integration
 tests need LibreOffice and Poppler's `pdfimages`; they skip without them.
+
+Also the container guards: `UnsafePackage` for entries `zipfile` would
+inflate without a limit (S-01), UTF-16/UTF-32 `.rels` (S-14),
+`keep_hyperlinks=False` (S-13) and the `check_parts` pre-flight (S-04).
 
 Run from inside the skill:
     cd skills/docx/scripts
@@ -19,15 +23,20 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
 import zlib
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE.parent
 sys.path.insert(0, str(SCRIPTS))
 
-from _outside_links import draws, is_drawn_format, without_outside_links  # noqa: E402
+import _outside_links  # noqa: E402
+from _outside_links import (  # noqa: E402
+    UnsafePackage, check_parts, draws, is_drawn_format, without_outside_links,
+)
 
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 IMAGE = f"{R}/image"
@@ -188,6 +197,262 @@ class TestWithoutOutsideLinks(unittest.TestCase):
         legacy = self.tmp / "legacy.doc"
         legacy.write_bytes(b"\xd0\xcf\x11\xe0" + b"\x00" * 100)
         self.assertEqual(without_outside_links(legacy, self.tmp / "w"), legacy)
+
+    # --- S-13: a picture cannot follow a link ------------------------------
+
+    def test_keep_hyperlinks_false_blanks_hyperlinks_too(self) -> None:
+        src = _docx(self.tmp / "in.docx", _rels(
+            _rel("rId7", HYPERLINK, "https://example.com/track?id=1"),
+            _rel("rId8", IMAGE, "media/image1.png", mode=None),
+            _rel("rId9", HYPERLINK, "#bookmark", mode=None),
+        ))
+        out = without_outside_links(src, self.tmp / "work", keep_hyperlinks=False)
+        self.assertNotEqual(out, src)
+        targets = _targets(out)
+        self.assertEqual(targets["rId7"], "about:blank")
+        self.assertEqual(targets["rId8"], "media/image1.png")
+        self.assertEqual(targets["rId9"], "#bookmark", "an in-document link is not outside")
+
+    def test_hyperlinks_kept_by_default(self) -> None:
+        src = _docx(self.tmp / "in.docx", _rels(_rel("rId7", HYPERLINK, "https://example.com")))
+        self.assertEqual(without_outside_links(src, self.tmp / "work"), src)
+
+    # --- S-14: a DTD the ASCII search cannot see -----------------------------
+
+    def _rels_bytes(self, encoding: str, *, bom: bool) -> bytes:
+        body = ('<?xml version="1.0" encoding="{enc}"?><!DOCTYPE Relationships ['
+                '<!ENTITY t "media/image1.png">]><Relationships xmlns='
+                '"http://schemas.openxmlformats.org/package/2006/relationships">'
+                f'<Relationship Id="rId8" Type="{IMAGE}" Target="&t;"/></Relationships>')
+        data = body.format(enc=encoding.upper().replace("-LE", "").replace("-BE", "")).encode(encoding)
+        if bom:
+            data = "﻿".encode(encoding) + data
+        return data
+
+    def _with_rels(self, data: bytes) -> Path:
+        path = self.tmp / "wide.docx"
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("[Content_Types].xml", CT)
+            z.writestr("_rels/.rels", ROOT_RELS)
+            z.writestr("word/_rels/document.xml.rels", data)
+            z.writestr("word/document.xml", DOC)
+        return path
+
+    def test_wide_rels_with_a_dtd_replaced_by_empty(self) -> None:
+        for encoding, bom in (("utf-16-le", True), ("utf-16-be", True),
+                              ("utf-16-le", False), ("utf-16-be", False),
+                              ("utf-32-le", True), ("utf-32-be", True)):
+            with self.subTest(encoding=encoding, bom=bom):
+                data = self._rels_bytes(encoding, bom=bom)
+                self.assertNotIn(b"<!DOCTYPE", data, "the ASCII search must not see it")
+                src = self._with_rels(data)
+                out = without_outside_links(src, self.tmp / f"w-{encoding}-{bom}")
+                self.assertNotEqual(out, src, "the wide .rels reached LibreOffice unchanged")
+                self.assertEqual(_targets(out), {})
+
+    def test_utf8_bom_rels_still_read(self) -> None:
+        data = b"\xef\xbb\xbf" + _rels(_rel("rId5", IMAGE, "file:///x.png")).encode("utf-8")
+        out = without_outside_links(self._with_rels(data), self.tmp / "bom8")
+        self.assertEqual(_targets(out), {"rId5": "about:blank"})
+
+    # --- S-01: zipfile inflates these without an output limit --------------
+
+    def test_bzip2_and_lzma_entries_refused_before_any_entry_is_read(self) -> None:
+        for method in (zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+            with self.subTest(method=method):
+                src = _package(self.tmp / f"m{method}.docx",
+                               {"word/media/big.bin": (b"\x00" * 4096, method)})
+                with mock.patch.object(zipfile.ZipFile, "open",
+                                       side_effect=AssertionError("an entry was read")):
+                    with self.assertRaises(UnsafePackage) as cm:
+                        without_outside_links(src, self.tmp / "work")
+                self.assertIn("big.bin", str(cm.exception))
+                self.assertNotIn(str(self.tmp), str(cm.exception), "basename only")
+
+    def test_unknown_method_and_encryption_flag_refused(self) -> None:
+        for name, method, flags in (("zstd", 93, 0), ("aes", 99, 0), ("enc", 0, 0x1)):
+            with self.subTest(case=name):
+                src = _package(self.tmp / f"{name}.docx", {"word/media/x.bin": (b"data", zipfile.ZIP_STORED)})
+                _patch_entry(src, "word/media/x.bin", method=method, flags=flags)
+                with mock.patch.object(zipfile.ZipFile, "open",
+                                       side_effect=AssertionError("an entry was read")):
+                    with self.assertRaises(UnsafePackage):
+                        without_outside_links(src, self.tmp / "work")
+
+    def test_unsafe_package_is_a_value_error(self) -> None:
+        self.assertTrue(issubclass(UnsafePackage, ValueError))
+        self.assertIn("UnsafePackage", _outside_links.__all__)
+        self.assertIn("check_parts", _outside_links.__all__)
+
+
+def _package(path: Path, extra: dict[str, tuple[bytes, int]] | None = None,
+             rels: str | None = None) -> Path:
+    """A minimal docx with `extra` entries `{name: (data, compress_type)}`."""
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", CT)
+        z.writestr("_rels/.rels", ROOT_RELS)
+        z.writestr("word/_rels/document.xml.rels", rels or _rels())
+        z.writestr("word/document.xml", DOC)
+        for name, (data, method) in (extra or {}).items():
+            z.writestr(zipfile.ZipInfo(name), data, compress_type=method)
+    return path
+
+
+def _patch_entry(path: Path, name: str, *, method: int, flags: int) -> None:
+    """Rewrite one entry's compression method and flag bits in both of its headers.
+
+    Lets a test describe a method this interpreter cannot write (zstd on 3.11,
+    AES) or the encryption flag, without a codec.
+    """
+    with zipfile.ZipFile(path) as z:
+        offset = z.getinfo(name).header_offset
+    data = bytearray(path.read_bytes())
+    assert data[offset:offset + 4] == b"PK\x03\x04"
+    struct.pack_into("<HH", data, offset + 6, flags, method)
+    raw = name.encode("utf-8")
+    pos = data.find(b"PK\x01\x02")
+    while pos != -1:
+        length = struct.unpack_from("<H", data, pos + 28)[0]
+        if bytes(data[pos + 46:pos + 46 + length]) == raw:
+            struct.pack_into("<HH", data, pos + 8, flags, method)
+            break
+        pos = data.find(b"PK\x01\x02", pos + 4)
+    else:
+        raise AssertionError(f"central directory entry {name} not found")
+    path.write_bytes(bytes(data))
+
+
+class TestCheckParts(unittest.TestCase):
+    """S-04: the pre-flight `preview.py` runs before LibreOffice reads any part."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="check-parts-"))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def assertRefused(self, path: Path, *fragments: str) -> UnsafePackage:
+        with self.assertRaises(UnsafePackage) as cm:
+            check_parts(path)
+        message = str(cm.exception)
+        self.assertNotIn(str(self.tmp), message, "a message names the file by basename")
+        self.assertIn(path.name, message)
+        for fragment in fragments:
+            self.assertIn(fragment, message)
+        self.assertNotIn("\n", message, "one line")
+        return cm.exception
+
+    def test_clean_package_passes(self) -> None:
+        src = _package(self.tmp / "clean.docx", {"word/media/i.png": (_png(self.tmp / "i.png").read_bytes(), zipfile.ZIP_STORED)})
+        self.assertIsNone(check_parts(src))
+        self.assertIsNone(check_parts(str(src)))
+
+    def test_non_zip_and_missing_return_without_a_verdict(self) -> None:
+        html = self.tmp / "page.docx"
+        html.write_text("<html><body><img src='http://x/y.png'></body></html>", encoding="utf-8")
+        self.assertIsNone(check_parts(html))
+        self.assertIsNone(check_parts(self.tmp / "missing.docx"))
+
+    def test_methods_and_encryption_refused_before_reading(self) -> None:
+        cases = [("bzip2", zipfile.ZIP_BZIP2, None), ("lzma", zipfile.ZIP_LZMA, None),
+                 ("zstd", 93, 0), ("enc", zipfile.ZIP_STORED, 0x1)]
+        for name, method, flags in cases:
+            with self.subTest(case=name):
+                if flags is None:
+                    src = _package(self.tmp / f"{name}.docx", {"word/media/x.bin": (b"\x00" * 64, method)})
+                else:
+                    src = _package(self.tmp / f"{name}.docx", {"word/media/x.bin": (b"data", zipfile.ZIP_STORED)})
+                    _patch_entry(src, "word/media/x.bin", method=method, flags=flags)
+                with mock.patch.object(zipfile.ZipFile, "open",
+                                       side_effect=AssertionError("an entry was read")):
+                    self.assertRefused(src, "x.bin")
+
+    def test_a_real_bzip2_bomb_is_refused(self) -> None:
+        """16 MiB of zeros in under 4 KB; `ZipExtFile` would inflate it in one call."""
+        src = _package(self.tmp / "bomb.docx",
+                       {"word/media/bomb.bin": (b"\x00" * (16 << 20), zipfile.ZIP_BZIP2)})
+        self.assertLess(src.stat().st_size, 4096)
+        self.assertRefused(src, "bomb.bin", "bzip2")
+        with self.assertRaises(UnsafePackage):
+            without_outside_links(src, self.tmp / "work")
+
+    def test_duplicate_names_refused(self) -> None:
+        for second in ("word/document.xml", "WORD/Document.XML"):
+            with self.subTest(second=second):
+                src = _package(self.tmp / "dup.docx")
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")  # zipfile warns about the exact duplicate
+                    with zipfile.ZipFile(src, "a") as z:
+                        z.writestr(second, "<x/>")
+                self.assertRefused(src, "document.xml")
+
+    def test_dtd_or_entity_in_any_part_refused(self) -> None:
+        cases = {
+            "utf8-doctype": '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>'.encode("utf-8"),
+            "utf8-entity": b'<x><!ENTITY a SYSTEM "file:///etc/passwd"></x>',
+            "utf16le": '<!ENTITY a "b">'.encode("utf-16-le"),
+            "utf16be": "﻿<!DOCTYPE x>".encode("utf-16-be"),
+            "utf32le": "<!DOCTYPE x>".encode("utf-32-le"),
+        }
+        for label, data in cases.items():
+            with self.subTest(case=label):
+                src = _package(self.tmp / f"{label}.vsdx",
+                               {"visio/pages/page1.xml": (data, zipfile.ZIP_DEFLATED)})
+                self.assertRefused(src, "page1.xml")
+
+    def test_marker_split_across_chunks_found(self) -> None:
+        data = b"<x>" + b"a" * 11 + b"<!DOCTYPE x>" + b"</x>"
+        src = _package(self.tmp / "split.docx", {"word/x.xml": (data, zipfile.ZIP_STORED)})
+        wide = _package(self.tmp / "split16.docx",
+                        {"word/x.xml": (b"ab" + "<!ENTITY y>".encode("utf-16-le"), zipfile.ZIP_STORED)})
+        for chunk in (1, 2, 3, 5, 7, 13, 16):
+            with self.subTest(chunk=chunk), mock.patch.object(_outside_links, "_CHUNK", chunk):
+                self.assertRefused(src, "x.xml")
+                self.assertRefused(wide, "x.xml")
+        clean = _package(self.tmp / "clean.docx")
+        with mock.patch.object(_outside_links, "_CHUNK", 3):
+            self.assertIsNone(check_parts(clean))
+
+    def test_size_caps(self) -> None:
+        src = _package(self.tmp / "big.docx", {"word/media/a.bin": (b"\x00" * 3000, zipfile.ZIP_DEFLATED)})
+        with mock.patch.object(_outside_links, "_MAX_PART_BYTES", 2999):
+            self.assertRefused(src, "a.bin")
+        with mock.patch.object(_outside_links, "_MAX_PART_BYTES", 3000):
+            self.assertIsNone(check_parts(src))
+        many = _package(self.tmp / "many.docx", {f"word/media/{i}.bin": (b"\x00" * 3000, zipfile.ZIP_DEFLATED)
+                                                  for i in range(4)})
+        with mock.patch.object(_outside_links, "_MAX_TOTAL_BYTES", 10000):
+            self.assertRefused(many)
+        self.assertEqual(_outside_links._MAX_PART_BYTES, 64 << 20)
+        self.assertEqual(_outside_links._MAX_TOTAL_BYTES, 256 << 20)
+
+    def test_corrupt_entry_refused(self) -> None:
+        src = _package(self.tmp / "crc.docx", {"word/media/x.bin": (b"0123456789" * 10, zipfile.ZIP_STORED)})
+        with zipfile.ZipFile(src) as z:
+            info = z.getinfo("word/media/x.bin")
+            start = info.header_offset + 30 + len(info.filename.encode()) + len(info.extra)
+        data = bytearray(src.read_bytes())
+        data[start] ^= 0xFF
+        src.write_bytes(bytes(data))
+        self.assertRefused(src)
+
+
+class TestSofficeReportsUnsafePackages(unittest.TestCase):
+    """`_soffice.run` callers catch `SofficeError`; an `UnsafePackage` from the
+    cut must arrive as one, before LibreOffice starts."""
+
+    def test_refusal_is_a_soffice_error(self) -> None:
+        import _soffice
+        tmp = Path(tempfile.mkdtemp(prefix="soffice-unsafe-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        src = _package(tmp / "bomb.pptx", {"ppt/media/x.bin": (b"\x00" * 1024, zipfile.ZIP_BZIP2)})
+        with mock.patch.object(_soffice, "find_soffice", return_value="/nonexistent/soffice"), \
+                mock.patch.object(_soffice.subprocess, "run",
+                                  side_effect=AssertionError("soffice started")):
+            with self.assertRaises(_soffice.SofficeError) as cm:
+                _soffice.convert_to(src, tmp / "out", "pdf")
+        self.assertIn("bomb.pptx", str(cm.exception))
+        self.assertIsInstance(cm.exception.__cause__, UnsafePackage)
 
 
 def _tools_present() -> bool:

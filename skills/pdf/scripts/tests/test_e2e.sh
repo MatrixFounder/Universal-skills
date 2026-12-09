@@ -1038,16 +1038,19 @@ for cli in md2pdf.py pdf_split.py pdf_fill_form.py preview.py html2pdf.py pdf_wa
         || nok "  $cli envelope" "got: $out"
 done
 
-# LOW-3: an OOXML file fed to pdf-skill preview.py must emit a one-time
-# stderr note about the missing encryption pre-flight (since pdf has no
-# office/ module). Use a CFB fixture so soffice will fail predictably.
+# LOW-3 (TASK 032 R9.2): a CFB container under an OOXML name exits 3 with
+# EncryptedFileError in pdf-skill preview.py too. pdf ships no office/, so the
+# standard-library check of preview.py refuses it before soffice starts.
 "$PY" -c "from pathlib import Path; Path('$TMP/cfb.docx').write_bytes(b'\\xd0\\xcf\\x11\\xe0\\xa1\\xb1\\x1a\\xe1' + b'\\x00' * 100)"
 set +e
-err=$("$PY" preview.py "$TMP/cfb.docx" "$TMP/_y.jpg" 2>&1 >/dev/null)
+err=$("$PY" preview.py "$TMP/cfb.docx" "$TMP/_y.jpg" --json-errors 2>&1 >/dev/null)
+rc=$?
 set -e
-echo "$err" | grep -q "encryption pre-flight is unavailable" \
-    && ok "OOXML→pdf-preview: emits encryption-skip note (LOW-3)" \
-    || nok "OOXML→pdf-preview note" "no note in stderr: $err"
+if [ "$rc" -eq 3 ] && echo "$err" | grep -q '"type": "EncryptedFileError"'; then
+    ok "OOXML→pdf-preview: CFB container exits 3 EncryptedFileError (LOW-3)"
+else
+    nok "OOXML→pdf-preview CFB refusal" "rc=$rc stderr: $err"
+fi
 
 # --- pdf-7: PDF outline (TOC bookmarks) -----------------------------------
 # weasyprint emits a PDF outline (the navigable bookmark sidebar) from

@@ -1,0 +1,40 @@
+{
+  "expectations": [
+    {
+      "text": "A Markdown context file is saved in the outputs directory",
+      "passed": true,
+      "evidence": "context files: ['visio-diagrams-context.md']"
+    },
+    {
+      "text": "The context covers all three drawings by file name",
+      "passed": true,
+      "evidence": "missing names: none"
+    },
+    {
+      "text": "The context names the three lanes «Текст 002», «Текст 003», «Текст 004» of the swimlane drawings",
+      "passed": true,
+      "evidence": "lanes ['Текст 002', 'Текст 003', 'Текст 004']; absent none"
+    },
+    {
+      "text": "The context gives the link count of each drawing: 4, 16 and 75",
+      "passed": true,
+      "evidence": "4: **cff-swimlanes-a.vsdx.** Блок-схема с дорожками: 3 дорожки, 2 этапа, 5 шагов, 4 связи. Шаги идут одной цепочкой от 1 к 5.; 16: **cff-swimlanes-b.vsdx.** Тот же шаблон: 3 дорожки, 6 этапов, 18 шагов, 16 связей.; 75: | `integration-map-legend.vsdx` | Карта интеграций систем с легендой, лист 827 × 866 мм | 37 систем в 5 цветовых категориях | 37 карточек систем (плюс 7 скрытых дублей) и 8 меток | 70 потоков (75 лини"
+    },
+    {
+      "text": "The context reports that cff-swimlanes-a has 2 and cff-swimlanes-b has 8 unlinked steps (unreachable-element)",
+      "passed": false,
+      "evidence": "2: not found; 8: not found"
+    },
+    {
+      "text": "The context reports that 32 link ends of integration-map-legend are not glued but touch shapes (attached by position)",
+      "passed": false,
+      "evidence": "32: not found"
+    }
+  ],
+  "summary": {
+    "passed": 4,
+    "failed": 2,
+    "total": 6,
+    "pass_rate": 0.67
+  }
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run E2E smoke suites for all 4 office skills sequentially.
+# Run E2E smoke suites for the office skills sequentially.
 #
 # Each per-skill suite is self-contained — assertions count themselves
 # and exit non-zero on first failure. This wrapper just records pass/
@@ -17,7 +17,7 @@ cd "$ROOT"
 
 results=()
 overall=0
-for skill in docx pptx xlsx pdf; do
+for skill in docx pptx xlsx pdf vsdx; do
     suite="skills/$skill/scripts/tests/test_e2e.sh"
     if [ ! -x "$suite" ]; then
         # A runner that executed nothing must not exit 0 — that is the same

@@ -1,0 +1,19 @@
+This Skill (skills/vsdx/) is licensed under the proprietary terms
+in the LICENSE file in this directory.
+
+It embeds byte-identical copies of proprietary helper code from the
+docx skill (preview.py, _errors.py, _outside_links.py,
+_venv_bootstrap.py), governed by the same proprietary license.
+
+It incorporates third-party components whose own licenses, copyrights,
+and attribution requirements are preserved unchanged. The complete
+list of third-party material — runtime dependencies (Python, Pillow)
+and external CLI tools (LibreOffice, Poppler) — together with their
+respective licenses, is documented in:
+
+    /THIRD_PARTY_NOTICES.md  (repository root)
+
+Those third-party licenses govern their respective components and are
+not modified by this Skill's proprietary LICENSE. The proprietary
+license applies only to the original work authored by the copyright
+holder.

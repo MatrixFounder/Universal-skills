@@ -1,0 +1,50 @@
+{
+  "skill_name": "vsdx",
+  "evals": [
+    {
+      "id": 1,
+      "name": "pack-context",
+      "prompt": "Мне прислали пачку материалов по проекту, среди них три схемы Visio (cff-swimlanes-a.vsdx, cff-swimlanes-b.vsdx, integration-map-legend.vsdx). Подготовь по ним контекст в markdown, чтобы потом поставить задачу аналитику: что на каждой схеме, какие участники/дорожки, сколько шагов и связей, и что выглядит как ошибка рисования. Сохрани контекст в файл.",
+      "files": [
+        "examples/cff-swimlanes-a.vsdx",
+        "examples/cff-swimlanes-b.vsdx",
+        "examples/integration-map-legend.vsdx"
+      ],
+      "expectations": [
+        "A Markdown context file is saved in the outputs directory",
+        "The context covers all three drawings by file name",
+        "The context names the three lanes «Текст 002», «Текст 003», «Текст 004» of the swimlane drawings",
+        "The context gives the link count of each drawing: 4, 16 and 75",
+        "The context reports that cff-swimlanes-a has 2 and cff-swimlanes-b has 8 unlinked steps (unreachable-element)",
+        "The context reports that 32 link ends of integration-map-legend are not glued but touch shapes (attached by position)"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "question-and-fragment",
+      "prompt": "Что по схеме cff-swimlanes-a.vsdx идёт после шага «Текст 012», и как подписана эта связь? Покажи этот кусок схемы картинкой.",
+      "files": [
+        "examples/cff-swimlanes-a.vsdx"
+      ],
+      "expectations": [
+        "The answer names the next step as «Текст 013»",
+        "The answer gives the link label «Текст 011»",
+        "The answer cites the shapes by ID (#43 and #45)",
+        "A PNG image of the part of the drawing is saved in the outputs directory"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "defect-review",
+      "prompt": "Проверь блок-схему flowchart-decisions-b.vsdx на ошибки: у каких ромбов-решений не хватает выходов, есть ли неприклеенные или висящие линии. Перечисли проблемные фигуры.",
+      "files": [
+        "examples/flowchart-decisions-b.vsdx"
+      ],
+      "expectations": [
+        "The answer lists the 12 decisions with fewer than two outgoing links: #433, #435, #441, #442, #451, #452, #459, #460, #471, #478, #482, #485",
+        "The answer lists no decision outside that set as missing a branch",
+        "The answer states that all link ends are glued: no dangling or position-attached ends"
+      ]
+    }
+  ]
+}

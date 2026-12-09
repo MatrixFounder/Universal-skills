@@ -1,0 +1,40 @@
+{
+  "expectations": [
+    {
+      "text": "A Markdown context file is saved in the outputs directory",
+      "passed": true,
+      "evidence": "context files: ['appendix/cff-swimlanes-a.md', 'appendix/cff-swimlanes-b.md', 'appendix/integration-map-legend.md', 'visio-context.md']"
+    },
+    {
+      "text": "The context covers all three drawings by file name",
+      "passed": true,
+      "evidence": "missing names: none"
+    },
+    {
+      "text": "The context names the three lanes «Текст 002», «Текст 003», «Текст 004» of the swimlane drawings",
+      "passed": true,
+      "evidence": "lanes ['Текст 002', 'Текст 003', 'Текст 004']; absent none"
+    },
+    {
+      "text": "The context gives the link count of each drawing: 4, 16 and 75",
+      "passed": true,
+      "evidence": "4: - 3 дорожки, 2 фазы, 5 пронумерованных шагов, 4 связи (одна из них пунктиром, между фазами). По картинке цепочка 1 → 5 непрерывна.; 16: - 3 дорожки, 6 фаз, 18 шагов, 16 связей. Средний участник в каждой фазе работает как посредник.; 75: Visio drawing: 1 page, 83 elements, 75 links, 0 containers."
+    },
+    {
+      "text": "The context reports that cff-swimlanes-a has 2 and cff-swimlanes-b has 8 unlinked steps (unreachable-element)",
+      "passed": true,
+      "evidence": "2: - Warnings: unreachable-element 2; 8: - 8 блоков формально без связей, по той же причине, что в A;"
+    },
+    {
+      "text": "The context reports that 32 link ends of integration-map-legend are not glued but touch shapes (attached by position)",
+      "passed": true,
+      "evidence": "32: - 32 конца на 20 линиях не приклеены. Конвертер привязал их к ближайшему блоку, но это вероятная, а не нарисованная привязка."
+    }
+  ],
+  "summary": {
+    "passed": 6,
+    "failed": 0,
+    "total": 6,
+    "pass_rate": 1.0
+  }
+}

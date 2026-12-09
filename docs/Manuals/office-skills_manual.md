@@ -18,9 +18,10 @@ replication rule), see [CONTRIBUTING.md](../CONTRIBUTING.md).
 | **xlsx** | CSV/JSON → styled `.xlsx`, recalc formulas, scan errors, **add charts** | `csv2xlsx.py`, `xlsx_recalc.py`, `xlsx_validate.py`, `xlsx_add_chart.py` |
 | **pptx** | Markdown → `.pptx`, thumbnails, PDF, **clean orphans**, **outline skeleton** | `md2pptx.js` (incl. `--via-marp`), `outline2pptx.js`, `pptx_to_pdf.py`, `pptx_thumbnails.py`, `pptx_clean.py` |
 | **pdf** | Markdown → PDF (with mermaid), merge, split, **fill AcroForms** | `md2pdf.py`, `pdf_merge.py`, `pdf_split.py`, `pdf_fill_form.py` |
+| **vsdx** | Visio `.vsdx`/`.vsdm` → citable Markdown/JSON graph, **defect warnings**, PNG fragments | `vsdx2md.py`, `vsdx_fragment.py`, `anonymize_vsdx.py` |
 
-The four office skills are governed by a per-skill **Proprietary**
-licence (effective 2026-04-25, see [LICENSE](../../skills/docx/LICENSE)
+The office skills are governed by a per-skill **Proprietary**
+licence (effective 2026-04-25; vsdx since 2026-12-09; see [LICENSE](../../skills/docx/LICENSE)
 and siblings). Runtime deps and external-tool attributions remain
 under their original licences in
 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
@@ -57,6 +58,7 @@ bash skills/docx/scripts/install.sh    # docx
 bash skills/xlsx/scripts/install.sh    # xlsx
 bash skills/pptx/scripts/install.sh    # pptx
 bash skills/pdf/scripts/install.sh     # pdf
+bash skills/vsdx/scripts/install.sh    # vsdx (fragments and previews; vsdx2md.py needs none)
 ```
 
 The scripts are idempotent — re-running on a fully-installed system
@@ -712,6 +714,60 @@ Without Playwright installed, `--engine chrome` exits 1 with a
 
 ---
 
+## 6.5. vsdx — common workflows
+
+`vsdx2md.py` needs Python 3.11 or later and nothing else: no venv, no system tool.
+`vsdx_fragment.py` and `preview.py` need `bash skills/vsdx/scripts/install.sh` (Pillow in
+`scripts/.venv`) and LibreOffice plus Poppler on the host. Each command takes one drawing.
+The full contract is in [SKILL.md](../../skills/vsdx/SKILL.md); the output formats and warning
+codes are in its `references/`.
+
+### 6.5.1 A pack of files → context for a later task
+
+```bash
+for f in pack/*.vsdx pack/*.vsdm; do
+    [ -e "$f" ] || continue
+    python3 skills/vsdx/scripts/vsdx2md.py "$f" "${f%.*}.md" --json-errors \
+        || echo "exit $?: $f" >> pack/vsdx-failures.txt
+done
+```
+
+One file's failure never stops the loop. Exit 3 is a binary `.vsd` or a protected package:
+ask for a `.vsdx` re-save. Exit 1 is a damaged or hostile package. Each Markdown file opens
+with a passport of at most 30 lines; `--brief` writes the passport alone.
+
+### 6.5.2 A question about one diagram
+
+```bash
+python3 skills/vsdx/scripts/vsdx2md.py diagram.vsdx diagram.md
+python3 skills/vsdx/scripts/vsdx_fragment.py diagram.vsdx part.png --shapes 43,45 --page 1
+```
+
+Answer with `#ID` and the element text, as the tables print them. `--page` takes the page
+number that `vsdx2md.py` prints; background pages count. The PNG shows the chosen shapes
+outlined; stdout carries its path.
+
+### 6.5.3 A defect review
+
+```bash
+python3 skills/vsdx/scripts/vsdx2md.py flow.vsdx --format json > flow.json
+```
+
+Each page lists its warnings: `dangling-end`, `attached-by-position`, `decision-branches`,
+`unreachable-element` and `uninterpreted-shape`. Report each with its code and IDs, and name
+what was not checked: images and OLE objects, links marked `→ (theme)` and ends attached by
+position.
+
+### 6.5.4 Fixtures (maintainers)
+
+`skills/vsdx/examples/` holds five anonymized drawings. `anonymize_vsdx.py` makes a copy, and
+`--verify` checks it against its original. Before a commit, `--scan ORIG_DIR --known FILE`
+searches the files that `git ls-files --cached --others --exclude-standard` lists for original
+names and replaced lines. The originals and the known list are never committed;
+`skills/vsdx/references/fixtures.md` gives the commands.
+
+---
+
 ## 7. Sandboxed deployment notes (LD_PRELOAD shim)
 
 If you deploy these skills inside a seccomp-tightened sandbox that
@@ -841,6 +897,7 @@ bash skills/docx/scripts/tests/test_e2e.sh
 bash skills/xlsx/scripts/tests/test_e2e.sh
 bash skills/pptx/scripts/tests/test_e2e.sh
 bash skills/pdf/scripts/tests/test_e2e.sh
+bash skills/vsdx/scripts/tests/test_e2e.sh
 ```
 
 What's covered:
@@ -1149,20 +1206,29 @@ Read-only only — we never inspect or rewrite VBA bytecode.
 
 Each office skill ships a byte-identical
 `scripts/preview.py` that renders `INPUT.pdf` / `INPUT.docx` /
-`INPUT.xlsx` / `INPUT.pptx` (or any `.docm`/`.xlsm`/`.pptm`) into a
-single labelled PNG-grid JPEG. Pipeline:
+`INPUT.xlsx` / `INPUT.pptx` / `INPUT.vsdx` (or any
+`.docm`/`.xlsm`/`.pptm`/`.vsdm`) into a single labelled PNG-grid JPEG.
+Pipeline:
 
 ```
-.pdf                  → pdftoppm                                   → PIL grid
-.docx/.xlsx/.pptx*    → soffice --headless --convert-to pdf → pdftoppm → PIL grid
+.pdf                      → pdfinfo + pdftoppm                                → PIL grid
+.docx/.xlsx/.pptx/.vsdx*  → package checks → soffice --convert-to pdf → pdfinfo + pdftoppm → PIL grid
 ```
+
+Before LibreOffice reads an OOXML or Visio input, the input must be an
+OPC package (else exit 3 `NotAnOpcPackage`) and pass `check_parts` from
+`_outside_links.py` (else exit 1 `UnsafePackage`: a DTD or entity
+declaration in any part, compression other than stored or deflated, an
+encrypted or duplicate entry, over 64 MiB in one entry or 256 MiB in
+all). LibreOffice then reads a copy whose external relationship targets,
+hyperlinks included, point to `about:blank` (WI-037).
 
 Usage:
 
 ```bash
 python3 skills/<skill>/scripts/preview.py INPUT OUTPUT.jpg \
     [--cols 3] [--dpi 110] [--gap 12] [--padding 24]
-    [--label-font-size 14]
+    [--label-font-size 14] [--max-pages 100]
     [--soffice-timeout 240] [--pdftoppm-timeout 60]
     [--json-errors]
 ```
@@ -1172,21 +1238,39 @@ Flags:
 | Flag | Default | Notes |
 | :--- | :--- | :--- |
 | `--cols` | 3 | Grid columns. Validated `≥1` up-front. |
-| `--dpi` | 110 | Render DPI. Validated `≥1`. |
+| `--dpi` | 110 | Render DPI, 1..600. |
 | `--gap` / `--padding` | 12 / 24 | Pixels. Validated `≥0`. |
-| `--label-font-size` | 14 | Font size in points. Validated `≥1`. |
-| `--soffice-timeout` | 240 s | OOXML→PDF timeout (LibreOffice). Increase for very large decks. Ignored on `.pdf` input. |
-| `--pdftoppm-timeout` | 60 s | PDF→JPEG timeout (Poppler). Bounds hangs on malformed PDFs. |
+| `--label-font-size` | 14 | Font size in points, 1..256. |
+| `--max-pages` | 100 | Pages drawn; a note on stderr says when the document has more. |
+| `--soffice-timeout` | 240 s | OOXML→PDF timeout (LibreOffice), 1..86 400. Increase for very large decks. Ignored on `.pdf` input. |
+| `--pdftoppm-timeout` | 60 s | `pdfinfo` and PDF→JPEG timeout (Poppler), 1..86 400. Bounds hangs on malformed PDFs. |
 | `--json-errors` | off | See §9.5/cross-5. |
+
+Exit codes: `0` grid written, its path on stdout; `1` failure (input
+missing, `UnsafePackage`, `PreviewTooLarge`, a symbolic link or a
+directory at OUTPUT, LibreOffice or Poppler failed); `2` usage or an
+unsupported extension; `3` a CFB container or content that is not an OPC
+package under an OOXML or Visio name; `6` `SelfOverwriteRefused` (OUTPUT
+names INPUT by any path or link).
+
+Limits: a page may have at most 40 000 000 pixels at the chosen dpi,
+measured on the MediaBox; the grid at most 200 000 000 pixels and
+65 500 pixels a side. A larger request exits 1 `PreviewTooLarge` before
+`pdftoppm` draws anything.
 
 Robustness behaviours:
 
 - **Output dir auto-created** — `args.output.parent.mkdir(parents=True, exist_ok=True)`
   runs before any rendering, so `preview.py in.pdf out/sub/dir/p.jpg`
   works without pre-creating the path.
-- **Subprocess capture** — both soffice and pdftoppm run with
+- **Subprocess capture** — soffice, pdfinfo and pdftoppm run with
   `capture_output=True`; their stderr is folded into the JSON
-  envelope's `error` field instead of leaking past it.
+  envelope's `error` field instead of leaking past it. Each gets its
+  file arguments as absolute paths and runs in a session of its own; on
+  a timeout its whole process group is killed.
+- **Atomic output** — the JPEG is written to a temporary file in the
+  output directory and moved into place, so OUTPUT appears whole or not
+  at all.
 - **Image-decode safety** — `PIL.UnidentifiedImageError` and broad
   `OSError` are caught in `main()` and routed through `report_error`,
   so a corrupt tile never escapes as a Python traceback.
@@ -1195,14 +1279,17 @@ Robustness behaviours:
   next candidate. If none load, falls back to Pillow's `load_default`
   (modern signature with `size=` first, legacy without on `TypeError`).
 
-The label changes per file type — "Page" for docx/pdf, "Sheet" for
-xlsx, "Slide" for pptx — picked from the input's extension.
+The label changes per file type — "Page" for docx/pdf/vsdx, "Sheet" for
+xlsx, "Slide" for pptx — picked from the input's extension. Tiles are
+numbered in the order of the PDF that LibreOffice writes; for a Visio
+drawing with background pages that order differs from the page numbers
+of `vsdx2md.py` (see the vsdx skill).
 
-Why a single CLI in four places: each skill must remain independently
+Why a single CLI in five places: each skill must remain independently
 installable as a `.skill` archive, but a user who only has the `pdf`
 skill should still be able to preview a colleague's `.pptx`. Shipping
-the same file in all four locations is cheap (~6 KB each) and avoids
-forcing users to install multiple skills just to render previews.
+the same file in all five locations is cheap and avoids forcing users
+to install multiple skills just to render previews.
 
 ### Password protection (cross-7)
 
@@ -1297,8 +1384,8 @@ prints install hints; the user is responsible.
 
 | Tool | Installer (macOS / Debian / Fedora) | Used by |
 |---|---|---|
-| **`soffice`** (LibreOffice) | `brew install --cask libreoffice` / `apt install libreoffice` / `dnf install libreoffice` | `docx_accept_changes`, `xlsx_recalc`, `pptx_to_pdf`, `pptx_thumbnails`, `md2pptx --via-marp` |
-| **Poppler** (`pdftoppm`, `pdftotext`) | `brew install poppler` / `apt install poppler-utils` / `dnf install poppler-utils` | `pptx_thumbnails` (rasterise PDF to JPEG); diagnostic use in tests |
+| **`soffice`** (LibreOffice) | `brew install --cask libreoffice` / `apt install libreoffice` / `dnf install libreoffice` | `docx_accept_changes`, `xlsx_recalc`, `pptx_to_pdf`, `pptx_thumbnails`, `md2pptx --via-marp`, `vsdx_fragment` |
+| **Poppler** (`pdftoppm`, `pdftotext`, `pdfinfo`) | `brew install poppler` / `apt install poppler-utils` / `dnf install poppler-utils` | `pptx_thumbnails` (rasterise PDF to JPEG); `vsdx_fragment` (page size and crop); diagnostic use in tests |
 | **pango / cairo / gdk-pixbuf** | `brew install pango gdk-pixbuf libffi` / `apt install libpango-1.0-0 libcairo2 libgdk-pixbuf2.0-0 libpangoft2-1.0-0 libharfbuzz0b` / `dnf install pango gdk-pixbuf2 cairo libffi` | weasyprint runtime (`md2pdf`) |
 | **`node`**, **`npm`** | `brew install node` / `apt install nodejs npm` / `dnf install nodejs npm` | every Node script in docx / pptx / pdf / marp-slide |
 | **`python3`** ≥ 3.10 | `pyenv` / system | every Python script |
