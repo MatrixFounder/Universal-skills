@@ -97,6 +97,12 @@ CATEGORY=office
 KEYWORDS=vsdx,visio,diagram,flowchart,swimlane,markdown,office
 EOF
 ;;
+        html) cat <<'EOF'
+TAGLINE=URL or saved .html/.mhtml/.webarchive → clean Markdown: Obsidian web-clipper + reader-mode dual output + image download + doc-site SPA tables
+CATEGORY=office
+KEYWORDS=html,markdown,web-clipper,url,mhtml,webarchive,obsidian
+EOF
+;;
         marp-slide) cat <<'EOF'
 TAGLINE=Marp slides with 7 themes + custom themes + image layouts + mermaid preprocessing + editable PPTX export via LibreOffice
 CATEGORY=office
@@ -121,6 +127,12 @@ EOF
 TAGLINE=Audit, fix, or improve an existing skill to meet Gold-Standard compliance
 CATEGORY=meta
 KEYWORDS=skill,meta,refactor,gold-standard
+EOF
+;;
+        skill-auto-improve) cat <<'EOF'
+TAGLINE=Improve a skill, prompt, workflow or eval dataset against a measurable metric — propose → evaluate → keep/revert loop, vendor-agnostic
+CATEGORY=meta
+KEYWORDS=skill,meta,optimization,eval,metric,prompts
 EOF
 ;;
 
@@ -161,6 +173,18 @@ EOF
 TAGLINE=Fetch clean plain-text transcripts from video URLs (YouTube via yt-dlp) with manual→auto language fallback, rolling-caption dedup, >> speaker turns, and a JSON stat sidecar
 CATEGORY=content
 KEYWORDS=transcript,youtube,yt-dlp,vtt,subtitles,captions,fetcher
+EOF
+;;
+        wiki-ingest) cat <<'EOF'
+TAGLINE=Maintain an Obsidian-style llm-wiki — ingest sources into concept/entity pages with citations, lint links and contradictions, reindex, query
+CATEGORY=content
+KEYWORDS=wiki,obsidian,llm-wiki,knowledge-base,ingest,citations
+EOF
+;;
+        obsidian-cli) cat <<'EOF'
+TAGLINE=Drive the running Obsidian app via its official CLI — link-safe rename/move, typed properties, tasks, daily notes, templates, Base queries, history recovery
+CATEGORY=content
+KEYWORDS=obsidian,cli,notes,wikilinks,properties,daily-note
 EOF
 ;;
 
@@ -291,6 +315,10 @@ for skill_dir in "$SKILLS_DIR"/*/; do
     ln -snf "../../../skills/$skill_name" "$plugin_dir/skills/$skill_name"
 
     tagline=$(get_meta "$skill_name" TAGLINE)
+    if [ "$tagline" = "Skill: $skill_name" ]; then
+        echo "  WARNING: $skill_name has no entry in metadata_for();" \
+             "the marketplace shows a placeholder" >&2
+    fi
     category=$(get_meta "$skill_name" CATEGORY)
     keywords_csv=$(get_meta "$skill_name" KEYWORDS)
     license=$(license_for "$skill_name")

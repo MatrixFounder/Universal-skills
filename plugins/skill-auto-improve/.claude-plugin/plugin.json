@@ -1,7 +1,7 @@
 {
   "name": "skill-auto-improve",
   "version": "1.0.0",
-  "description": "Skill: skill-auto-improve",
+  "description": "Improve a skill, prompt, workflow or eval dataset against a measurable metric — propose → evaluate → keep/revert loop, vendor-agnostic",
   "author": {
     "name": "Sergey K.",
     "email": "kuptsov.sergey@gmail.com"
@@ -10,8 +10,13 @@
   "repository": "https://github.com/MatrixFounder/Universal-skills",
   "license": "Apache-2.0",
   "keywords": [
-    "skill"
+    "skill",
+    "meta",
+    "optimization",
+    "eval",
+    "metric",
+    "prompts"
   ],
-  "category": "other",
+  "category": "meta",
   "_generator": "sync-plugins.sh@universal-skills"
 }

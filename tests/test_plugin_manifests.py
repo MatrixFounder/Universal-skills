@@ -2,18 +2,21 @@
 """The generated plugin manifests and the marketplace catalog say what the skills are.
 
 `scripts/sync-plugins.sh` generates `plugins/<name>/` and `.claude-plugin/marketplace.json`
-from `skills/`. A defect reached the published catalog before this test existed:
+from `skills/`. Two defects reached the published catalog before this test existed:
 
 - Licence. A skill with its own `LICENSE` file is Proprietary (CLAUDE.md §3, License
   hygiene); every other skill inherits the root Apache-2.0 `LICENSE`. The script mapped a fixed
   list of names, `html` became Proprietary without joining it, and its manifest declared
   Apache-2.0 (`docs/issues/plugin-html-manifest-license.md`).
+- Placeholder metadata. A skill without an entry in the script's `metadata_for()` was
+  published as "Skill: <name>" in the category `other`; four skills were.
 
 The `CommittedTree` tests read the committed tree. The `Generator` tests run a copy of the
 script on fixture repositories, with skill names the script has never listed.
 """
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -22,10 +25,14 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "sync-plugins.sh"
+CATALOG = REPO / ".claude-plugin" / "marketplace.json"
+README = REPO / "README.md"
 
 PROPRIETARY = "LicenseRef-Proprietary"
 APACHE = "Apache-2.0"
 PROPRIETARY_FIRST_LINE = "PROPRIETARY LICENSE"
+PLACEHOLDER_CATEGORY = "other"
+README_TABLE_INTRO = "Available plugins (by category):"
 
 # The skills that carried their own proprietary LICENSE on 2026-12-09. A LICENSE file removed
 # from one of them would flip the expectation below to Apache-2.0 and keep the other tests
@@ -65,6 +72,23 @@ def read_manifest(root, name):
     return json.loads(manifest.read_text(encoding="utf-8"))
 
 
+def readme_categories(text):
+    """{category: {plugin, ...}} from the README table under README_TABLE_INTRO."""
+    lines = text.splitlines()
+    start = lines.index(README_TABLE_INTRO)
+    table = {}
+    for line in lines[start + 1:]:
+        if not line.strip():
+            if table:
+                break
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) != 2 or not cells[0].startswith("`"):
+            continue
+        table[cells[0].strip("`")] = set(re.findall(r"`([^`]+)`", cells[1]))
+    return table
+
+
 class CommittedTree(unittest.TestCase):
     def test_each_manifest_declares_the_licence_of_its_skill(self):
         skills = committed_skills()
@@ -92,6 +116,38 @@ class CommittedTree(unittest.TestCase):
             with self.subTest(skill=name):
                 self.assertEqual(expected_license(REPO / "skills" / name), PROPRIETARY)
 
+    def test_each_manifest_carries_curated_metadata(self):
+        problems = []
+        for skill in committed_skills():
+            name = skill.name
+            manifest = read_manifest(REPO, name)
+            if manifest.get("description") == f"Skill: {name}":
+                problems.append(f"{name}: placeholder description; add it to metadata_for()")
+            if manifest.get("category") == PLACEHOLDER_CATEGORY:
+                problems.append(f"{name}: category {PLACEHOLDER_CATEGORY!r}; add it to metadata_for()")
+        self.assertEqual(problems, [], "\n" + "\n".join(problems))
+
+    def test_the_readme_lists_each_plugin_under_its_catalog_category(self):
+        catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+        want = {}
+        for plugin in catalog["plugins"]:
+            want.setdefault(plugin["category"], set()).add(plugin["name"])
+        got = readme_categories(README.read_text(encoding="utf-8"))
+        self.assertEqual(got, want, "the README plugin table differs from the catalog")
+
+
+class ReadmeTableParser(unittest.TestCase):
+    """The parser the README test depends on, on a table it knows the answer for."""
+
+    def test_it_reads_the_table_under_the_intro_and_stops_at_its_end(self):
+        text = "\n".join([
+            "x", README_TABLE_INTRO, "",
+            "| Category | Plugins |", "| :--- | :--- |",
+            "| `office` | `docx`, `vsdx` |", "| `meta` | `skill-creator` |",
+            "", "| `later` | `ignored` |",
+        ])
+        self.assertEqual(readme_categories(text),
+                         {"office": {"docx", "vsdx"}, "meta": {"skill-creator"}})
 
 
 class Generator(unittest.TestCase):
@@ -159,6 +215,13 @@ class Generator(unittest.TestCase):
                 self.assertIn("omega/LICENSE", proc.stderr)
                 self.assertFalse((root / "plugins").exists(), "the run wrote plugins/")
                 self.assertEqual(catalog.read_bytes(), before, "the run rewrote the catalog")
+
+    def test_a_skill_without_curated_metadata_gets_a_warning(self):
+        root = self.make_repo({"alpha": None})
+        proc = self.run_sync(root)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("alpha", proc.stderr)
+        self.assertIn("metadata_for()", proc.stderr)
 
     def test_the_cleanup_removes_a_generated_plugin_whose_skill_is_gone(self):
         root = self.make_repo({"alpha": None})

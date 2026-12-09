@@ -1,7 +1,7 @@
 {
   "name": "html",
   "version": "1.0.0",
-  "description": "Skill: html",
+  "description": "URL or saved .html/.mhtml/.webarchive → clean Markdown: Obsidian web-clipper + reader-mode dual output + image download + doc-site SPA tables",
   "author": {
     "name": "Sergey K.",
     "email": "kuptsov.sergey@gmail.com"
@@ -10,8 +10,14 @@
   "repository": "https://github.com/MatrixFounder/Universal-skills",
   "license": "LicenseRef-Proprietary",
   "keywords": [
-    "skill"
+    "html",
+    "markdown",
+    "web-clipper",
+    "url",
+    "mhtml",
+    "webarchive",
+    "obsidian"
   ],
-  "category": "other",
+  "category": "office",
   "_generator": "sync-plugins.sh@universal-skills"
 }

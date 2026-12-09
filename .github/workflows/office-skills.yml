@@ -20,7 +20,9 @@ on:
       # cover its scripts too.
       - "skills/mcp-builder/**"
       - "scripts/sync-plugins.sh"
-      # The plugin-manifest guard reads the generated manifests.
+      # The plugin-manifest guard reads the generated manifests. Its README
+      # check also runs on every push to main, which has no path filter; a
+      # README-only PR does not start the whole matrix for it.
       - "plugins/**"
       - ".claude-plugin/**"
       - "scripts/check_framework_copies.py"
@@ -172,11 +174,13 @@ jobs:
     #    skills copied from agentic-development with canonical; CI has no
     #    sibling repository, so this step tests the script on fixtures and
     #    reports the real comparison as skipped.
-    # 6. A plugin manifest that declares the wrong licence. Each skill's
-    #    plugin.json must declare what its own LICENSE file (or, without one,
-    #    the root Apache-2.0) grants; `html` was published as Apache-2.0
-    #    while Proprietary. The test also runs scripts/sync-plugins.sh on
-    #    fixture repositories.
+    # 6. A plugin manifest or catalog entry that misstates its skill. Each
+    #    plugin.json must declare what the skill's own LICENSE file (or,
+    #    without one, the root Apache-2.0) grants; `html` was published as
+    #    Apache-2.0 while Proprietary. No plugin may carry the placeholder
+    #    description, and README.md must list each plugin under its catalog
+    #    category. The test also runs scripts/sync-plugins.sh on fixture
+    #    repositories.
     name: test harness
     runs-on: ubuntu-22.04
     steps:

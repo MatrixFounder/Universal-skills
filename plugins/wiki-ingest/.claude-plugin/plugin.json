@@ -1,7 +1,7 @@
 {
   "name": "wiki-ingest",
   "version": "1.0.0",
-  "description": "Skill: wiki-ingest",
+  "description": "Maintain an Obsidian-style llm-wiki — ingest sources into concept/entity pages with citations, lint links and contradictions, reindex, query",
   "author": {
     "name": "Sergey K.",
     "email": "kuptsov.sergey@gmail.com"
@@ -10,8 +10,13 @@
   "repository": "https://github.com/MatrixFounder/Universal-skills",
   "license": "Apache-2.0",
   "keywords": [
-    "skill"
+    "wiki",
+    "obsidian",
+    "llm-wiki",
+    "knowledge-base",
+    "ingest",
+    "citations"
   ],
-  "category": "other",
+  "category": "content",
   "_generator": "sync-plugins.sh@universal-skills"
 }
