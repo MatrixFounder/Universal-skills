@@ -250,28 +250,52 @@ license_for() {
 # Read a key=value line out of metadata_for() output.
 get_meta() { metadata_for "$1" | grep "^$2=" | head -1 | cut -d= -f2-; }
 
-# Resolve every licence before anything is written: a LICENSE that
-# license_for() cannot name stops the run with plugins/ and the catalog
-# untouched.
+# Marker baked into every generated plugin.json. Every plugin under plugins/
+# comes from skills/; the marker tells the cleanup which folders it made.
+GENERATOR_TAG="sync-plugins.sh@universal-skills"
+
+# Exit 0 when the plugin.json given carries $GENERATOR_TAG; non-zero when it
+# carries another tag, none, or cannot be read.
+is_generated() {
+    python3 -c "
+import json, sys
+m = json.load(open(sys.argv[1], encoding='utf-8'))
+sys.exit(0 if m.get('_generator') == sys.argv[2] else 1)
+" "$1" "$GENERATOR_TAG" 2>/dev/null
+}
+
+# ---------------------------------------------------------------------------
+# Preflight. Nothing is written until both checks pass.
+#   1. Every licence resolves: a LICENSE that license_for() cannot name stops
+#      the run.
+#   2. Every plugin under plugins/ was generated here. The catalog lists
+#      generated plugins only, so a plugin made by hand would be missing from
+#      the marketplace and fail the drift check below. The run stops instead,
+#      and it deletes nothing.
+# ---------------------------------------------------------------------------
 for skill_dir in "$SKILLS_DIR"/*/; do
     [ -f "$skill_dir/SKILL.md" ] || continue
     license_for "$(basename "$skill_dir")" > /dev/null
 done
+foreign=0
+for p in "$PLUGINS_DIR"/*/; do
+    manifest="$p.claude-plugin/plugin.json"
+    [ -f "$manifest" ] || continue
+    if ! is_generated "$manifest"; then
+        echo "ERROR: plugins/$(basename "$p")/ was not generated from skills/" \
+             "(no $GENERATOR_TAG tag, or an unreadable plugin.json);" \
+             "add a skill for it or remove the folder" >&2
+        foreign=$((foreign + 1))
+    fi
+done
+[ "$foreign" -eq 0 ] || exit 1
 
 mkdir -p "$PLUGINS_DIR"
 
-# Marker baked into every generated plugin.json so cleanup can tell its own
-# output apart from hand-curated plugins. A hand-curated plugin (without
-# this marker) is NEVER touched by this script.
-GENERATOR_TAG="sync-plugins.sh@universal-skills"
-
 # ---------------------------------------------------------------------------
-# Cleanup phase. Remove plugins/<name>/ ONLY if:
-#   1. its plugin.json carries our $GENERATOR_TAG (i.e. WE created it on a
-#      previous run — never touch hand-curated plugins), AND
-#   2. there is no corresponding skills/<name>/ any more (the skill was
-#      removed/renamed since the last sync).
-# Both conditions together mean "this is our orphan and safe to delete".
+# Cleanup phase. Remove a generated plugins/<name>/ whose skills/<name>/ is
+# gone: the skill was removed or renamed since the last sync. The preflight
+# has already stopped the run on any folder this script did not generate.
 # ---------------------------------------------------------------------------
 removed=0
 for p in "$PLUGINS_DIR"/*/; do
@@ -279,16 +303,7 @@ for p in "$PLUGINS_DIR"/*/; do
     manifest="$p.claude-plugin/plugin.json"
     [ -f "$manifest" ] || continue
     name=$(basename "$p")
-    # Skip hand-curated plugins (no generator tag).
-    if ! python3 -c "
-import json, sys
-m = json.load(open(sys.argv[1], encoding='utf-8'))
-sys.exit(0 if m.get('_generator') == sys.argv[2] else 1)
-" "$manifest" "$GENERATOR_TAG" 2>/dev/null; then
-        echo "  keep: plugins/$name/ (hand-curated; no generator tag)"
-        continue
-    fi
-    if [ ! -d "$SKILLS_DIR/$name" ]; then
+    if [ ! -d "$SKILLS_DIR/$name" ] && is_generated "$manifest"; then
         rm -rf "$p"
         echo "  removed: plugins/$name/ (orphan — skills/$name no longer exists)"
         removed=$((removed + 1))

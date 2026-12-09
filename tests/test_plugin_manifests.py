@@ -2,7 +2,7 @@
 """The generated plugin manifests and the marketplace catalog say what the skills are.
 
 `scripts/sync-plugins.sh` generates `plugins/<name>/` and `.claude-plugin/marketplace.json`
-from `skills/`. Two defects reached the published catalog before this test existed:
+from `skills/`. Three defects reached the published catalog before this test existed:
 
 - Licence. A skill with its own `LICENSE` file is Proprietary (CLAUDE.md §3, License
   hygiene); every other skill inherits the root Apache-2.0 `LICENSE`. The script mapped a fixed
@@ -10,6 +10,8 @@ from `skills/`. Two defects reached the published catalog before this test exist
   Apache-2.0 (`docs/issues/plugin-html-manifest-license.md`).
 - Placeholder metadata. A skill without an entry in the script's `metadata_for()` was
   published as "Skill: <name>" in the category `other`; four skills were.
+- Hand-made plugins. The script claimed to keep a plugin it did not generate, then failed its
+  own drift check on it, because the catalog lists generated plugins only.
 
 The `CommittedTree` tests read the committed tree. The `Generator` tests run a copy of the
 script on fixture repositories, with skill names the script has never listed.
@@ -232,14 +234,24 @@ class Generator(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertFalse((root / "plugins" / "orphan").exists(), proc.stdout)
 
-    def test_the_cleanup_keeps_a_plugin_without_the_generator_tag(self):
-        # The drift check then fails the run, because the catalog lists generated plugins
-        # only; this test asserts the cleanup alone.
-        root = self.make_repo({"alpha": None})
-        self.add_plugin(root, "curated", json.dumps({"name": "curated"}))
-        proc = self.run_sync(root)
-        self.assertTrue((root / "plugins" / "curated").exists())
-        self.assertIn("keep: plugins/curated/", proc.stdout)
+    def test_a_plugin_not_made_from_skills_stops_the_run_before_it_writes(self):
+        cases = {
+            "untagged": json.dumps({"name": "foreign"}),
+            "another tag": json.dumps({"name": "foreign", "_generator": "someone-else"}),
+            "unreadable": "{not json",
+        }
+        for case, text in cases.items():
+            with self.subTest(case=case):
+                root = self.make_repo({"alpha": None})
+                self.add_plugin(root, "foreign", text)
+                catalog = root / ".claude-plugin" / "marketplace.json"
+                before = catalog.read_bytes()
+                proc = self.run_sync(root)
+                self.assertNotEqual(proc.returncode, 0, proc.stdout)
+                self.assertIn("plugins/foreign/", proc.stderr)
+                self.assertTrue((root / "plugins" / "foreign").exists(), "the run deleted it")
+                self.assertFalse((root / "plugins" / "alpha").exists(), "the run wrote plugins/")
+                self.assertEqual(catalog.read_bytes(), before, "the run rewrote the catalog")
 
 
 if __name__ == "__main__":

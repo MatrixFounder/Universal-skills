@@ -151,9 +151,11 @@ specific repo.
 > - Runs a drift check at the end: every plugin on disk must appear in
 >   the catalog, and every catalog entry's `source` must resolve. The
 >   script exits non-zero if either invariant is violated.
-> - Only deletes a `plugins/<name>/` folder when no corresponding
->   `skills/<name>/` exists, so manually-curated plugins outside the
->   `skills/`-tracked set survive a re-sync.
+> - Generates every plugin from `skills/`. It deletes a generated
+>   `plugins/<name>/` folder only when `skills/<name>/` no longer exists. A
+>   plugin folder it did not generate stops the run before it writes
+>   anything, and the script deletes nothing: add a skill for it or remove
+>   it by hand.
 
 ## Skill Registry
 
