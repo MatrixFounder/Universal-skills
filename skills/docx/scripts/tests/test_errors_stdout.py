@@ -43,7 +43,15 @@ LEGACY_LOCALES = ("ascii", "cp1252")
 
 def _run(code: str, *, encoding: str | None = None, stdin_closed: bool = False):
     """Run `code` in a subprocess with `_errors` importable, optionally under
-    a legacy stdio codec. Returns CompletedProcess with BYTES streams."""
+    a legacy stdio codec. Returns CompletedProcess with BYTES streams.
+
+    `code` must be ASCII. Under `LC_ALL=C` with `PYTHONUTF8=0`, Linux decodes
+    the command line as ASCII, and `python -c` refuses a command holding any
+    other byte ("Unable to decode the command from the command line"). macOS
+    always decodes it as UTF-8, so only Linux CI showed the failure. Put a
+    non-ASCII value into the child's source as escapes: `{value!a}`."""
+    if not code.isascii():
+        raise ValueError("child code must be ASCII: build it with !a, not !r")
     env = dict(os.environ, PYTHONPATH=str(SCRIPTS_DIR))
     if encoding is not None:
         env.update(PYTHONIOENCODING=encoding, PYTHONUTF8="0",
@@ -57,7 +65,7 @@ def _run(code: str, *, encoding: str | None = None, stdin_closed: bool = False):
 WRITE_PAYLOAD = f"""
 import sys
 from _errors import write_json_stdout
-write_json_stdout({PAYLOAD!r}, indent=2)
+write_json_stdout({PAYLOAD!a}, indent=2)
 """
 
 
@@ -191,7 +199,7 @@ class TestUtf8StdoutStream(unittest.TestCase):
                 "from _errors import utf8_stdout\n"
                 "with utf8_stdout() as fp:\n"
                 "    fp.write('[\\n  ')\n"
-                "    fp.write('\"em dash \u2014 cyrillic \u041f\u0440\u0438\u0432\u0435\u0442\"')\n"
+                "    fp.write('\"em dash \\u2014 cyrillic \\u041f\\u0440\\u0438\\u0432\\u0435\\u0442\"')\n"
                 "    fp.write('\\n]\\n')\n")
         native = _run(code)
         self.assertEqual(native.returncode, 0, native.stderr[-400:])
@@ -284,8 +292,8 @@ class TestBrokenPipe(unittest.TestCase):
 ENVELOPE = """
 import sys
 from _errors import report_error
-report_error({msg!r}, code=3, error_type="T",
-             details={{"path": {msg!r}}}, json_mode=True)
+report_error({msg!a}, code=3, error_type="T",
+             details={{"path": {msg!a}}}, json_mode=True)
 """
 
 
@@ -313,7 +321,12 @@ class TestEnvelopeEncoding(unittest.TestCase):
         """Pure ASCII is the only output every codec a caller can name is able
         to encode; the escapes parse back to the same string."""
         proc = _run(ENVELOPE.format(msg=BMP), encoding="ascii")
-        self.assertTrue(proc.stderr.decode("utf-8").isascii())
+        self.assertEqual(proc.returncode, 0, proc.stderr[-400:])
+        line = proc.stderr.decode("utf-8")
+        self.assertTrue(line.isascii())
+        # The interpreter's own refusal text is ASCII too, so isascii() alone
+        # passed on Linux while the child never ran: check it is the envelope.
+        self.assertEqual(json.loads(line)["error"], BMP)
 
     def test_a_utf8_locale_gets_the_same_envelope(self):
         """The fix must not make the envelope depend on the locale in the
