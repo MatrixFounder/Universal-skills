@@ -54,7 +54,7 @@ Analysis Phase" which mandates this read.
 - **PDF-EXTRACT-VECTOR-COVERAGE-BACKDROP** [`vector_coverage` считает подложку страницы графикой и насыщается в 1.0 на сплошном тексте](issues/pdf-extract-vector-coverage-backdrop.md) — severity `SEV-3`, status `fixed`, opened 2026-08-30, resolved 2026-08-30
 - **PDF-EXTRACT-STDOUT-LOCALE-ENCODING** [дамп на stdout кодировался кодеком локали: под `LC_ALL=C` обрывался на полуслове, под `cp1252` молча переставал быть UTF-8](issues/pdf-extract-stdout-locale-encoding.md) — severity `SEV-2`, status `fixed`, opened 2026-08-31, resolved 2026-08-31
 - **PDF-EXTRACT-UNMAPPED-FONT-TEXT-LOSS** [документ без встроенных шрифтов теряет всю нелатиницу ещё при производстве — дамп отдаёт exit 0 и выглядит здоровым](issues/pdf-extract-unmapped-font-text-loss.md) — severity `SEV-2`, status `fixed`, opened 2026-08-29, resolved 2026-08-29
-- **PLUGIN-HTML-LICENSE** [generated `plugins/html/` manifest declares Apache-2.0 while the `html` skill is Proprietary](issues/plugin-html-manifest-license.md) — severity `SEV-3`, status `open`, opened 2026-12-09
+- **PLUGIN-HTML-LICENSE** [generated `plugins/html/` manifest declares Apache-2.0 while the `html` skill is Proprietary](issues/plugin-html-manifest-license.md) — severity `SEV-3`, status `fixed`, opened 2026-12-09
 
 ## dogfood
 

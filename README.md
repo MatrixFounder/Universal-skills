@@ -144,6 +144,9 @@ specific repo.
 >   a curated table inside the script — NOT from `SKILL.md` `description:`,
 >   which is optimized for Claude's skill-routing trigger matching, not
 >   for marketplace browsing.
+> - Takes each plugin's `license` from the skill's own `LICENSE` file; a
+>   skill without one gets `Apache-2.0`. A `LICENSE` of another kind stops
+>   the run before it writes anything.
 > - Runs a drift check at the end: every plugin on disk must appear in
 >   the catalog, and every catalog entry's `source` must resolve. The
 >   script exits non-zero if either invariant is violated.

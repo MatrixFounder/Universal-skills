@@ -220,15 +220,17 @@ register in `README.md` under the appropriate category.
 
 ## 6. Licensing of office skills
 
-The office skills are governed by their own per-skill
+The office skills and `html` are governed by their own per-skill
 `LICENSE` and `NOTICE` files (effective **2026-04-25**; `vsdx` since it
-was added on 2026-12-09) and **not** by the root Apache-2.0 license:
+was added on 2026-12-09; `html` as a derived work that embeds docx and
+pdf code) and **not** by the root Apache-2.0 license:
 
 - [`skills/docx/LICENSE`](../skills/docx/LICENSE) and [`NOTICE`](../skills/docx/NOTICE)
 - [`skills/xlsx/LICENSE`](../skills/xlsx/LICENSE) and [`NOTICE`](../skills/xlsx/NOTICE)
 - [`skills/pptx/LICENSE`](../skills/pptx/LICENSE) and [`NOTICE`](../skills/pptx/NOTICE)
 - [`skills/pdf/LICENSE`](../skills/pdf/LICENSE)  and [`NOTICE`](../skills/pdf/NOTICE)
 - [`skills/vsdx/LICENSE`](../skills/vsdx/LICENSE) and [`NOTICE`](../skills/vsdx/NOTICE)
+- [`skills/html/LICENSE`](../skills/html/LICENSE) and [`NOTICE`](../skills/html/NOTICE)
 
 Rules:
 
@@ -236,12 +238,16 @@ Rules:
   any PR. Any change to them must be authored by the copyright
   holder.
 - **External pull requests** that touch
-  `skills/{docx,xlsx,pptx,pdf,vsdx}/**` are **not accepted** without a
+  `skills/{docx,xlsx,pptx,pdf,vsdx,html}/**` are **not accepted** without a
   prior signed Contributor License Agreement; please open an issue
   first to discuss. Bug reports without code are welcome.
-- The `SKILL.md` frontmatter for each office skill must keep
+- The `SKILL.md` frontmatter for each of these skills must keep
   `license: LicenseRef-Proprietary`. Do not change it back to
   `Apache-2.0`.
+- `scripts/sync-plugins.sh` takes the `license` of each plugin manifest
+  from the skill's own `LICENSE` file; a skill without one gets
+  `Apache-2.0`. `tests/test_plugin_manifests.py` fails when a manifest or
+  a `SKILL.md` declares another licence than the skill's files grant.
 - The shared OOXML module under `skills/docx/scripts/office/` (and
   its byte-identical copies in xlsx/pptx) is itself part of the
   proprietary skill; replication still follows the strict protocol

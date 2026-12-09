@@ -20,6 +20,9 @@ on:
       # cover its scripts too.
       - "skills/mcp-builder/**"
       - "scripts/sync-plugins.sh"
+      # The plugin-manifest guard reads the generated manifests.
+      - "plugins/**"
+      - ".claude-plugin/**"
       - "scripts/check_framework_copies.py"
       - "tests/**"
       - ".github/workflows/office-skills.yml"
@@ -145,7 +148,7 @@ jobs:
         run: bash skills/${{ matrix.skill }}/scripts/tests/test_e2e.sh
 
   harness:
-    # Guards five repo-wide classes of defect that the matrix job structurally
+    # Guards six repo-wide classes of defect that the matrix job structurally
     # cannot see. Pure stdlib: no venv, no system deps.
     #
     # 1. Symlinked invocation. The matrix always runs the suites from the repo
@@ -169,6 +172,11 @@ jobs:
     #    skills copied from agentic-development with canonical; CI has no
     #    sibling repository, so this step tests the script on fixtures and
     #    reports the real comparison as skipped.
+    # 6. A plugin manifest that declares the wrong licence. Each skill's
+    #    plugin.json must declare what its own LICENSE file (or, without one,
+    #    the root Apache-2.0) grants; `html` was published as Apache-2.0
+    #    while Proprietary. The test also runs scripts/sync-plugins.sh on
+    #    fixture repositories.
     name: test harness
     runs-on: ubuntu-22.04
     steps:
@@ -183,6 +191,8 @@ jobs:
         run: python3 tests/test_shared_gate_logic.py
       - name: framework-copy check
         run: python3 tests/test_framework_copies.py
+      - name: plugin-manifest guard
+        run: python3 tests/test_plugin_manifests.py
 
   property:
     name: property fuzz

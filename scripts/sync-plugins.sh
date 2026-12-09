@@ -200,17 +200,39 @@ EOF
     esac
 }
 
-# Office skills are Proprietary (per-skill LICENSE files); everything else
-# inherits the root Apache-2.0 LICENSE.
+# A skill with its own LICENSE file is governed by it (CLAUDE.md §3, License
+# hygiene); every other skill inherits the root Apache-2.0 LICENSE. The licence
+# is read from the file, not from a list of names: `html` became Proprietary
+# without joining such a list and was published as Apache-2.0
+# (docs/issues/plugin-html-manifest-license.md). A LICENSE of any other kind
+# stops the run; give its SPDX id a case arm here.
 license_for() {
-    case "$1" in
-        docx|xlsx|pptx|pdf|vsdx) echo "LicenseRef-Proprietary" ;;
-        *)                  echo "Apache-2.0" ;;
+    local lic="$SKILLS_DIR/$1/LICENSE" first=""
+    if [ ! -e "$lic" ]; then
+        echo "Apache-2.0"
+        return 0
+    fi
+    IFS= read -r first < "$lic" || true
+    case "$first" in
+        "PROPRIETARY LICENSE"*) echo "LicenseRef-Proprietary" ;;
+        *)
+            echo "ERROR: skills/$1/LICENSE is not the proprietary licence;" \
+                 "name its SPDX id in license_for()" >&2
+            return 1
+            ;;
     esac
 }
 
 # Read a key=value line out of metadata_for() output.
 get_meta() { metadata_for "$1" | grep "^$2=" | head -1 | cut -d= -f2-; }
+
+# Resolve every licence before anything is written: a LICENSE that
+# license_for() cannot name stops the run with plugins/ and the catalog
+# untouched.
+for skill_dir in "$SKILLS_DIR"/*/; do
+    [ -f "$skill_dir/SKILL.md" ] || continue
+    license_for "$(basename "$skill_dir")" > /dev/null
+done
 
 mkdir -p "$PLUGINS_DIR"
 
@@ -236,7 +258,7 @@ for p in "$PLUGINS_DIR"/*/; do
     # Skip hand-curated plugins (no generator tag).
     if ! python3 -c "
 import json, sys
-m = json.load(open(sys.argv[1]))
+m = json.load(open(sys.argv[1], encoding='utf-8'))
 sys.exit(0 if m.get('_generator') == sys.argv[2] else 1)
 " "$manifest" "$GENERATOR_TAG" 2>/dev/null; then
         echo "  keep: plugins/$name/ (hand-curated; no generator tag)"
@@ -295,7 +317,7 @@ manifest = {
     # to avoid silently deleting a manually-added plugin.
     "_generator": gen,
 }
-with open(out, "w") as f:
+with open(out, "w", encoding="utf-8") as f:
     json.dump(manifest, f, indent=2, ensure_ascii=False)
     f.write("\n")
 PY
@@ -319,7 +341,7 @@ out, name, an, ae, repo, version, plugins_dir, *plugin_names = sys.argv[1:]
 plugins = []
 for pname in plugin_names:
     manifest_path = os.path.join(plugins_dir, pname, ".claude-plugin", "plugin.json")
-    with open(manifest_path) as f:
+    with open(manifest_path, encoding="utf-8") as f:
         m = json.load(f)
     plugins.append({
         "name": pname,
@@ -353,7 +375,7 @@ catalog = {
     },
     "plugins": plugins,
 }
-with open(out, "w") as f:
+with open(out, "w", encoding="utf-8") as f:
     json.dump(catalog, f, indent=2, ensure_ascii=False)
     f.write("\n")
 PY
@@ -367,7 +389,7 @@ PY
 python3 - "$CATALOG" "$PLUGINS_DIR" "$REPO_ROOT" <<'PY'
 import json, os, sys
 catalog_path, plugins_dir, repo_root = sys.argv[1:]
-catalog = json.load(open(catalog_path))
+catalog = json.load(open(catalog_path, encoding="utf-8"))
 plugin_root = catalog.get("metadata", {}).get("pluginRoot", "").lstrip("./")
 catalog_names = {p["name"] for p in catalog["plugins"]}
 disk_names = {
