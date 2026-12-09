@@ -100,7 +100,7 @@ Available plugins (by category):
 | `office` | `docx`, `xlsx`, `pptx`, `pdf`, `vsdx`, `html`, `marp-slide` |
 | `meta` | `skill-creator`, `skill-validator`, `skill-enhancer`, `skill-auto-improve` |
 | `verification` | `vdd-adversarial`, `vdd-sarcastic` |
-| `content` | `post-writing`, `text-humanizer`, `summarizing-meetings`, `transcript-fetcher` |
+| `content` | `post-writing`, `text-humanizer`, `summarizing-meetings`, `transcript-fetcher`, `wiki-ingest`, `obsidian-cli` |
 | `workflow` | `brainstorming` |
 | `development` | `mcp-builder`, `hooks-creator`, `design-md` |
 
@@ -143,13 +143,19 @@ specific repo.
 > - Pulls per-plugin `description` (curated tagline) and `keywords` from
 >   a curated table inside the script — NOT from `SKILL.md` `description:`,
 >   which is optimized for Claude's skill-routing trigger matching, not
->   for marketplace browsing.
+>   for marketplace browsing. A skill without an entry gets a placeholder
+>   and a warning, and `tests/test_plugin_manifests.py` fails on it.
+> - Takes each plugin's `license` from the skill's own `LICENSE` file; a
+>   skill without one gets `Apache-2.0`. A `LICENSE` of another kind stops
+>   the run before it writes anything.
 > - Runs a drift check at the end: every plugin on disk must appear in
 >   the catalog, and every catalog entry's `source` must resolve. The
 >   script exits non-zero if either invariant is violated.
-> - Only deletes a `plugins/<name>/` folder when no corresponding
->   `skills/<name>/` exists, so manually-curated plugins outside the
->   `skills/`-tracked set survive a re-sync.
+> - Generates every plugin from `skills/`. It deletes a generated
+>   `plugins/<name>/` folder only when `skills/<name>/` no longer exists. A
+>   plugin folder it did not generate stops the run before it writes
+>   anything, and the script deletes nothing: add a skill for it or remove
+>   it by hand.
 
 ## Skill Registry
 

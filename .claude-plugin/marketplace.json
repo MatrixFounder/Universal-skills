@@ -68,10 +68,16 @@
     {
       "name": "html",
       "source": "html",
-      "description": "Skill: html",
-      "category": "other",
+      "description": "URL or saved .html/.mhtml/.webarchive → clean Markdown: Obsidian web-clipper + reader-mode dual output + image download + doc-site SPA tables",
+      "category": "office",
       "tags": [
-        "skill"
+        "html",
+        "markdown",
+        "web-clipper",
+        "url",
+        "mhtml",
+        "webarchive",
+        "obsidian"
       ]
     },
     {
@@ -103,10 +109,15 @@
     {
       "name": "obsidian-cli",
       "source": "obsidian-cli",
-      "description": "Skill: obsidian-cli",
-      "category": "other",
+      "description": "Drive the running Obsidian app via its official CLI — link-safe rename/move, typed properties, tasks, daily notes, templates, Base queries, history recovery",
+      "category": "content",
       "tags": [
-        "skill"
+        "obsidian",
+        "cli",
+        "notes",
+        "wikilinks",
+        "properties",
+        "daily-note"
       ]
     },
     {
@@ -156,10 +167,15 @@
     {
       "name": "skill-auto-improve",
       "source": "skill-auto-improve",
-      "description": "Skill: skill-auto-improve",
-      "category": "other",
+      "description": "Improve a skill, prompt, workflow or eval dataset against a measurable metric — propose → evaluate → keep/revert loop, vendor-agnostic",
+      "category": "meta",
       "tags": [
-        "skill"
+        "skill",
+        "meta",
+        "optimization",
+        "eval",
+        "metric",
+        "prompts"
       ]
     },
     {
@@ -284,10 +300,15 @@
     {
       "name": "wiki-ingest",
       "source": "wiki-ingest",
-      "description": "Skill: wiki-ingest",
-      "category": "other",
+      "description": "Maintain an Obsidian-style llm-wiki — ingest sources into concept/entity pages with citations, lint links and contradictions, reindex, query",
+      "category": "content",
       "tags": [
-        "skill"
+        "wiki",
+        "obsidian",
+        "llm-wiki",
+        "knowledge-base",
+        "ingest",
+        "citations"
       ]
     },
     {

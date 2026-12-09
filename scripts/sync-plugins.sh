@@ -97,6 +97,12 @@ CATEGORY=office
 KEYWORDS=vsdx,visio,diagram,flowchart,swimlane,markdown,office
 EOF
 ;;
+        html) cat <<'EOF'
+TAGLINE=URL or saved .html/.mhtml/.webarchive → clean Markdown: Obsidian web-clipper + reader-mode dual output + image download + doc-site SPA tables
+CATEGORY=office
+KEYWORDS=html,markdown,web-clipper,url,mhtml,webarchive,obsidian
+EOF
+;;
         marp-slide) cat <<'EOF'
 TAGLINE=Marp slides with 7 themes + custom themes + image layouts + mermaid preprocessing + editable PPTX export via LibreOffice
 CATEGORY=office
@@ -121,6 +127,12 @@ EOF
 TAGLINE=Audit, fix, or improve an existing skill to meet Gold-Standard compliance
 CATEGORY=meta
 KEYWORDS=skill,meta,refactor,gold-standard
+EOF
+;;
+        skill-auto-improve) cat <<'EOF'
+TAGLINE=Improve a skill, prompt, workflow or eval dataset against a measurable metric — propose → evaluate → keep/revert loop, vendor-agnostic
+CATEGORY=meta
+KEYWORDS=skill,meta,optimization,eval,metric,prompts
 EOF
 ;;
 
@@ -163,6 +175,18 @@ CATEGORY=content
 KEYWORDS=transcript,youtube,yt-dlp,vtt,subtitles,captions,fetcher
 EOF
 ;;
+        wiki-ingest) cat <<'EOF'
+TAGLINE=Maintain an Obsidian-style llm-wiki — ingest sources into concept/entity pages with citations, lint links and contradictions, reindex, query
+CATEGORY=content
+KEYWORDS=wiki,obsidian,llm-wiki,knowledge-base,ingest,citations
+EOF
+;;
+        obsidian-cli) cat <<'EOF'
+TAGLINE=Drive the running Obsidian app via its official CLI — link-safe rename/move, typed properties, tasks, daily notes, templates, Base queries, history recovery
+CATEGORY=content
+KEYWORDS=obsidian,cli,notes,wikilinks,properties,daily-note
+EOF
+;;
 
         # Workflow
         brainstorming) cat <<'EOF'
@@ -200,32 +224,78 @@ EOF
     esac
 }
 
-# Office skills are Proprietary (per-skill LICENSE files); everything else
-# inherits the root Apache-2.0 LICENSE.
+# A skill with its own LICENSE file is governed by it (CLAUDE.md §3, License
+# hygiene); every other skill inherits the root Apache-2.0 LICENSE. The licence
+# is read from the file, not from a list of names: `html` became Proprietary
+# without joining such a list and was published as Apache-2.0
+# (docs/issues/plugin-html-manifest-license.md). A LICENSE of any other kind
+# stops the run; give its SPDX id a case arm here.
 license_for() {
-    case "$1" in
-        docx|xlsx|pptx|pdf|vsdx) echo "LicenseRef-Proprietary" ;;
-        *)                  echo "Apache-2.0" ;;
+    local lic="$SKILLS_DIR/$1/LICENSE" first=""
+    if [ ! -e "$lic" ]; then
+        echo "Apache-2.0"
+        return 0
+    fi
+    IFS= read -r first < "$lic" || true
+    case "$first" in
+        "PROPRIETARY LICENSE"*) echo "LicenseRef-Proprietary" ;;
+        *)
+            echo "ERROR: skills/$1/LICENSE is not the proprietary licence;" \
+                 "name its SPDX id in license_for()" >&2
+            return 1
+            ;;
     esac
 }
 
 # Read a key=value line out of metadata_for() output.
 get_meta() { metadata_for "$1" | grep "^$2=" | head -1 | cut -d= -f2-; }
 
-mkdir -p "$PLUGINS_DIR"
-
-# Marker baked into every generated plugin.json so cleanup can tell its own
-# output apart from hand-curated plugins. A hand-curated plugin (without
-# this marker) is NEVER touched by this script.
+# Marker baked into every generated plugin.json. Every plugin under plugins/
+# comes from skills/; the marker tells the cleanup which folders it made.
 GENERATOR_TAG="sync-plugins.sh@universal-skills"
 
+# Exit 0 when the plugin.json given carries $GENERATOR_TAG; non-zero when it
+# carries another tag, none, or cannot be read.
+is_generated() {
+    python3 -c "
+import json, sys
+m = json.load(open(sys.argv[1], encoding='utf-8'))
+sys.exit(0 if m.get('_generator') == sys.argv[2] else 1)
+" "$1" "$GENERATOR_TAG" 2>/dev/null
+}
+
 # ---------------------------------------------------------------------------
-# Cleanup phase. Remove plugins/<name>/ ONLY if:
-#   1. its plugin.json carries our $GENERATOR_TAG (i.e. WE created it on a
-#      previous run — never touch hand-curated plugins), AND
-#   2. there is no corresponding skills/<name>/ any more (the skill was
-#      removed/renamed since the last sync).
-# Both conditions together mean "this is our orphan and safe to delete".
+# Preflight. Nothing is written until both checks pass.
+#   1. Every licence resolves: a LICENSE that license_for() cannot name stops
+#      the run.
+#   2. Every plugin under plugins/ was generated here. The catalog lists
+#      generated plugins only, so a plugin made by hand would be missing from
+#      the marketplace and fail the drift check below. The run stops instead,
+#      and it deletes nothing.
+# ---------------------------------------------------------------------------
+for skill_dir in "$SKILLS_DIR"/*/; do
+    [ -f "$skill_dir/SKILL.md" ] || continue
+    license_for "$(basename "$skill_dir")" > /dev/null
+done
+foreign=0
+for p in "$PLUGINS_DIR"/*/; do
+    manifest="$p.claude-plugin/plugin.json"
+    [ -f "$manifest" ] || continue
+    if ! is_generated "$manifest"; then
+        echo "ERROR: plugins/$(basename "$p")/ was not generated from skills/" \
+             "(no $GENERATOR_TAG tag, or an unreadable plugin.json);" \
+             "add a skill for it or remove the folder" >&2
+        foreign=$((foreign + 1))
+    fi
+done
+[ "$foreign" -eq 0 ] || exit 1
+
+mkdir -p "$PLUGINS_DIR"
+
+# ---------------------------------------------------------------------------
+# Cleanup phase. Remove a generated plugins/<name>/ whose skills/<name>/ is
+# gone: the skill was removed or renamed since the last sync. The preflight
+# has already stopped the run on any folder this script did not generate.
 # ---------------------------------------------------------------------------
 removed=0
 for p in "$PLUGINS_DIR"/*/; do
@@ -233,16 +303,7 @@ for p in "$PLUGINS_DIR"/*/; do
     manifest="$p.claude-plugin/plugin.json"
     [ -f "$manifest" ] || continue
     name=$(basename "$p")
-    # Skip hand-curated plugins (no generator tag).
-    if ! python3 -c "
-import json, sys
-m = json.load(open(sys.argv[1]))
-sys.exit(0 if m.get('_generator') == sys.argv[2] else 1)
-" "$manifest" "$GENERATOR_TAG" 2>/dev/null; then
-        echo "  keep: plugins/$name/ (hand-curated; no generator tag)"
-        continue
-    fi
-    if [ ! -d "$SKILLS_DIR/$name" ]; then
+    if [ ! -d "$SKILLS_DIR/$name" ] && is_generated "$manifest"; then
         rm -rf "$p"
         echo "  removed: plugins/$name/ (orphan — skills/$name no longer exists)"
         removed=$((removed + 1))
@@ -269,6 +330,10 @@ for skill_dir in "$SKILLS_DIR"/*/; do
     ln -snf "../../../skills/$skill_name" "$plugin_dir/skills/$skill_name"
 
     tagline=$(get_meta "$skill_name" TAGLINE)
+    if [ "$tagline" = "Skill: $skill_name" ]; then
+        echo "  WARNING: $skill_name has no entry in metadata_for();" \
+             "the marketplace shows a placeholder" >&2
+    fi
     category=$(get_meta "$skill_name" CATEGORY)
     keywords_csv=$(get_meta "$skill_name" KEYWORDS)
     license=$(license_for "$skill_name")
@@ -295,7 +360,7 @@ manifest = {
     # to avoid silently deleting a manually-added plugin.
     "_generator": gen,
 }
-with open(out, "w") as f:
+with open(out, "w", encoding="utf-8") as f:
     json.dump(manifest, f, indent=2, ensure_ascii=False)
     f.write("\n")
 PY
@@ -319,7 +384,7 @@ out, name, an, ae, repo, version, plugins_dir, *plugin_names = sys.argv[1:]
 plugins = []
 for pname in plugin_names:
     manifest_path = os.path.join(plugins_dir, pname, ".claude-plugin", "plugin.json")
-    with open(manifest_path) as f:
+    with open(manifest_path, encoding="utf-8") as f:
         m = json.load(f)
     plugins.append({
         "name": pname,
@@ -353,7 +418,7 @@ catalog = {
     },
     "plugins": plugins,
 }
-with open(out, "w") as f:
+with open(out, "w", encoding="utf-8") as f:
     json.dump(catalog, f, indent=2, ensure_ascii=False)
     f.write("\n")
 PY
@@ -367,7 +432,7 @@ PY
 python3 - "$CATALOG" "$PLUGINS_DIR" "$REPO_ROOT" <<'PY'
 import json, os, sys
 catalog_path, plugins_dir, repo_root = sys.argv[1:]
-catalog = json.load(open(catalog_path))
+catalog = json.load(open(catalog_path, encoding="utf-8"))
 plugin_root = catalog.get("metadata", {}).get("pluginRoot", "").lstrip("./")
 catalog_names = {p["name"] for p in catalog["plugins"]}
 disk_names = {

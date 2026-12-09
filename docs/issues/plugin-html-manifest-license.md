@@ -1,15 +1,27 @@
 ---
 id: PLUGIN-HTML-LICENSE
 type: known-issue
-status: open
+status: fixed
 opened_at: 2026-12-09
 category: correctness
 severity: SEV-3
 slug: plugin-html-manifest-license
 component: scripts/sync-plugins.sh
+resolved_at: 2026-12-09
+resolved_by: manual fix 2026-12-09 (branch fix/html-plugin-license)
 ---
 
 # Generated `plugins/html/` manifest declares Apache-2.0 while the `html` skill is Proprietary
+
+> **Resolved 2026-12-09 (branch `fix/html-plugin-license`).** `license_for()` reads
+> `skills/<name>/LICENSE` instead of a list of names. A file that starts with
+> `PROPRIETARY LICENSE` gives `LicenseRef-Proprietary`, no file gives `Apache-2.0`, and any
+> other `LICENSE` stops the run before it writes. The regenerated
+> `plugins/html/.claude-plugin/plugin.json` declares `LicenseRef-Proprietary`; the
+> marketplace catalog has no licence field and did not change. Regression test:
+> `tests/test_plugin_manifests.py`, CI step "plugin-manifest guard". It checks every committed
+> manifest and `SKILL.md` against the skill's files and runs the script on fixture
+> repositories.
 
 **Location:** `scripts/sync-plugins.sh` (`license_for()`), generated
 `plugins/html/.claude-plugin/plugin.json`.
