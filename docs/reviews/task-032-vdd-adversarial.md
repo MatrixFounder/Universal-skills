@@ -15,15 +15,16 @@
 
 ## 1. Executive Summary
 
-- **Verdict:** WARNING.
+- **Verdict:** PASS, with the accepted residual risks of §3.6.
   - No CRITICAL finding remains.
   - Each confirmed finding is fixed, or accepted with a documented reason. Each fix has a test, a
     planting or a measurement.
-  - The exit bar is not met: the CI stand is NOT RUN locally (§3.1). The first CI run decides.
-- **Confidence:** High for the local stand. Medium for the CI stand.
+  - The exit bar is met: CI run 3 of PR #2 passed all 8 jobs on the CI stand (§2, §3.1).
+- **Confidence:** High for the local stand and for the CI stand.
 - **Summary:** the critics reported 101 findings: 41 logic, 32 security and 28 performance.
-  - 92 are fixed, 5 are fixed in part, 3 are accepted, and 1 (P1) stays open until CI runs.
+  - 92 are fixed, 5 are fixed in part and 3 are accepted. P1, the CI stand, is closed.
   - A check of the shared helpers after the critics added 5 findings; all 5 are fixed (§3.5).
+  - The first two CI runs added 2 findings, CI-1 and CI-2; both are fixed (§3.1).
 
 ## 2. Test Evidence (Exit Bar)
 
@@ -48,12 +49,30 @@
   | `--scan` of the repository, guarded runner | 0 hits, 0 errors (`references/fixtures.md`) |
 
 - **Source:** run by the builder on macOS with Python 3.14.8, LibreOffice 26.2.4.2 and Poppler 26.06.
+- **After the CI fixes**, the same day:
+
+  | Command | Result |
+  | :--- | :--- |
+  | `bash skills/docx/scripts/tests/test_e2e.sh` | 131 + 169 passed; `test_errors_stdout` 24 of 24 |
+  | `test_errors_stdout` under `LC_ALL=C`, `PYTHONUTF8=0` | 24 of 24 |
+  | vsdx unit suite on performance cores, then on efficiency cores | 280 OK each; time factor 1.0 and 5.4 |
+  | `bash skills/vsdx/scripts/tests/test_e2e.sh` | 39 passed |
+
+- **CI runs** of the `office-skills` workflow on PR #2: ubuntu-22.04, Python 3.11.18,
+  LibreOffice 7.3.7 and Poppler 22.02.0.
+
+  | Run | Commit | Result |
+  | :--- | :--- | :--- |
+  | 48233781507 | `ec5d3d1` | docx fails in `test_errors_stdout` (CI-1); 6 jobs pass; fuzz skipped |
+  | 48235064378 | `1b91758` | vsdx fails on a time limit, test not named (CI-2); 6 jobs pass; fuzz skipped |
+  | 48240181799 | `09c16dd` | 8 of 8 jobs pass; time factor 2.45, so a 2.0 s limit is 4.9 s |
 - **Tree state:** commit `9208d2b` plus SHA-256
   `333aab1ac46616490d18c7f6edc9542ab06ed26cd3f9289171889103110e0815`.
   - The hash covers `git diff --binary HEAD`, then the bytes of each untracked file in path order.
   - A symlink counts as its target. This record is excluded.
-  - After the review, the commit moved `docs/TASK.md` to `docs/tasks/task-032-vsdx-skill.md`.
-    It also named that archive in the Artifact row of both TASK reviews. No other file changed.
+  - The tree was committed as `ec5d3d1` (PR #2). The commit moved `docs/TASK.md` to
+    `docs/tasks/task-032-vsdx-skill.md` and named that archive in both TASK reviews.
+  - The CI fixes `1b91758` and `09c16dd` changed tests, `test_e2e.sh` and AC-37 only (CI-1, CI-2).
 
 ### 2.1 Plantings: each test was red before its fix
 
@@ -81,6 +100,13 @@
   and passes with all three tools.
 - **Input tests** (`test_review_input.py`): no clean pre-fix run was recorded. Their hostile inputs
   were measured before and after the fixes (§2.2).
+- **CI fixes, planted in copies:**
+  - CI-1: the old `!r` child code fails with 2 errors through the new guard. Without the guard,
+    macOS passes all 24 tests.
+  - CI-2: uncharged box candidates fail `test_stacked_boxes_and_lines`, and a disabled membership
+    limit fails `test_stacked_containers`.
+  - CI-2: a pairwise scan fails the 3 `LargeLayouts` tests: 10.5 s, about 12 s and 2.40 s against 2.0 s.
+  - CI-2: the E2E unit block, run on such a copy, prints every failing test.
 
 ### 2.2 Hostile inputs measured before and after the fixes
 
@@ -116,10 +142,13 @@ The Recommendation column states what was done: Fixed, Fixed in part, Accepted o
 
 | Severity | Confidence | Category | Issue | Impact | Recommendation | Verification |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **HIGH** | High | Process | **P1** Exit-bar condition unverifiable: the CI stand is NOT RUN | Version faults show up in CI only | Open: run the office-skills CI matrix before merge | Static py311 check: 383 files, 0 problems |
+| **HIGH** | High | Process | **P1** Exit-bar condition unverifiable: the CI stand is NOT RUN | Version faults show up in CI only | Closed: CI run 3 passes 8 of 8 jobs | §2 CI runs; static py311 check: 383 files, 0 problems |
+| MEDIUM | High | Process | **CI-1** `test_errors_stdout` gave `python -c` non-ASCII code; Linux under `LC_ALL=C` refused it | docx failed on CI only; one test passed on the refusal | Fixed: ASCII child code; `_run()` refuses other code; the envelope test parses the envelope | CI run 2: docx passes; §2.1 |
+| MEDIUM | High | Process | **CI-2** Time limits were fixed seconds of the development machine; the E2E hid the failing test | A flaky gate; an unnamed failure | Fixed: `limit_s` scales each limit; WorkBudget asserts the limit hit; the E2E prints all on failure | Efficiency cores: 3 failures before, 280 OK after; §2.1 |
 
 The CI stand is Python 3.11, LibreOffice 7.3 and Poppler 22.02. It is NOT RUN locally: there is no
-local Python 3.11, and installing one needs the user's say-so.
+local Python 3.11, and installing one needs the user's say-so. PR #2 ran it three times: run 1
+found CI-1, run 2 found CI-2, and run 3 passed.
 
 ### 3.2 Logic findings (`critic-logic`)
 
@@ -248,7 +277,9 @@ local Python 3.11, and installing one needs the user's say-so.
 
 ### 3.6 Residual risks
 
-- **CI stand:** P1 above. Python 3.11 behaviour is checked statically only.
+- **CI stand:** closed by run 3 (P1).
+- **Time limits:** they rely on the reference task tracking the runner's slowdown (CI-2). A planted
+  pairwise scan of the containers page exceeds its limit by only 1.2 times (2.40 s against 2.0 s).
 - **LibreOffice 26.2 only:**
   - the tile order of F31;
   - S-04 was not exploitable there, and LibreOffice 7.3 was not measured.

@@ -148,10 +148,10 @@ locks it (TASK 032 §8). Say the relevant one when an answer depends on it.
   counts. `--verify` finds 0 problems and `--scan` 0 hits ([references/fixtures.md](references/fixtures.md)).
 - **Evals** (iteration 1, 3 prompts): 13 of 13 checks pass with the skill, 10 of 13 without
   ([evals/reports/iteration-1/benchmark.md](evals/reports/iteration-1/benchmark.md)).
-- **Adversarial review**: 101 findings; 92 fixed, 5 fixed in part, 3 accepted, 1 open until CI
-  runs ([task-032-vdd-adversarial.md](../../docs/reviews/task-032-vdd-adversarial.md)).
-- **Structure**: `validate_skill.py skills/vsdx` exits 0. **CI signal**: the `office-skills`
-  workflow, matrix entry `vsdx` (Ubuntu, Python 3.11, LibreOffice 7.3).
+- **Adversarial review**: 101 findings; 92 fixed, 5 fixed in part, 3 accepted. Verdict PASS
+  after CI ([task-032-vdd-adversarial.md](../../docs/reviews/task-032-vdd-adversarial.md)).
+- **Structure**: `validate_skill.py skills/vsdx` exits 0. **CI** (2026-12-09): `office-skills`
+  passes, matrix entry `vsdx` included (Ubuntu 22.04, Python 3.11, LibreOffice 7.3).
 
 ## 8. Instructions
 
