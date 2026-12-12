@@ -16,8 +16,8 @@ line since Task 064:
 That file exists in `agentic-development`, where these two skills are also
 maintained, and it does check one function — `check_inline_efficiency` — for
 behavioural agreement. It has never existed **in this repository**, so the
-promise was unbacked here, and it covers one of the nine functions the two
-files now share. This is that gate for both: byte-identity across all nine.
+promise was unbacked here. This is that gate for both: byte-identity across
+every shared function, and across the patterns those functions read.
 
 The second half is the property the duplication exists to protect: on any given
 `SKILL.md` the two gates must not return contradictory verdicts. WI-033 was filed
@@ -26,6 +26,7 @@ exited 1 on the same file.
 """
 
 import ast
+import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -49,6 +50,18 @@ SHARED_FUNCTIONS = [
     "_has_real_files",
     "_section_body_lines",
     "check_validation_evidence_size",
+    "_heuristic_unquoted_colon_warnings",
+    "check_frontmatter_strict",
+    "check_description_filled",
+]
+
+# A shared function reads these. Identical functions over different patterns
+# would still return different verdicts.
+SHARED_PATTERNS = [
+    "_FENCE_RE",
+    "_INLINE_CODE_RE",
+    "_PLAIN_SCALAR_RE",
+    "_TEMPLATE_SLOT_RE",
 ]
 
 # `extract_frontmatter` is NOT in that list and must not be: the two signatures
@@ -63,6 +76,15 @@ def _function_source(path, name):
     source = path.read_text(encoding="utf-8")
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name == name:
+            return ast.get_source_segment(source, node)
+    return None
+
+
+def _pattern_source(path, name):
+    """The exact source segment of a top-level `name = ...`, or None."""
+    source = path.read_text(encoding="utf-8")
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and [getattr(t, "id", None) for t in node.targets] == [name]:
             return ast.get_source_segment(source, node)
     return None
 
@@ -93,6 +115,14 @@ class TestTheSharedCopiesAreIdentical(unittest.TestCase):
                     f"the two copies of {name}() have drifted. The fix is to make "
                     f"them identical again, not to relax this test — a gate that "
                     f"differs between the two tools is how WI-033 started.")
+
+    def test_every_shared_pattern_is_byte_identical(self):
+        for name in SHARED_PATTERNS:
+            with self.subTest(pattern=name):
+                a = _pattern_source(VALIDATE, name)
+                self.assertIsNotNone(a, f"{name} is missing from validate_skill.py")
+                self.assertEqual(a, _pattern_source(ANALYZE, name),
+                                 f"the two copies of {name} have drifted")
 
     def test_the_inventory_is_not_quietly_incomplete(self):
         """A function duplicated but absent from SHARED_FUNCTIONS is unguarded."""
@@ -247,6 +277,25 @@ class TestTheTwoGatesDoNotContradictEachOther(unittest.TestCase):
             validate = self._exit(VALIDATE, skill)
         self.assertEqual(analyze, 1, "analyze_gaps.py accepted a skill with no Red Flags")
         self.assertEqual(validate, 1, "validate_skill.py accepted a skill with no Red Flags")
+
+    def test_a_frontmatter_defect_gets_one_verdict_from_both_gates(self):
+        """Broken YAML once passed analyze_gaps.py and failed validate_skill.py."""
+        has_yaml = importlib.util.find_spec("yaml") is not None
+        for description, verdict in (
+                ("Use when a colon is not quoted: strict YAML rejects this.", int(has_yaml)),
+                ('"Use when [TRIGGER: specific symptoms or situations]..."', 1),
+                ('"Use when a colon is quoted: strict YAML accepts this."', 0)):
+            with self.subTest(description=description), tempfile.TemporaryDirectory() as tmp:
+                skill = Path(tmp) / "fmskill"
+                (skill / "examples").mkdir(parents=True)
+                (skill / "examples" / "e.md").write_text(
+                    "# Example\n\nLong enough to clear the size floor.\n",
+                    encoding="utf-8")
+                (skill / "SKILL.md").write_text(
+                    f"---\nname: fmskill\ndescription: {description}\ntier: 2\n"
+                    "version: 1.0\n---\n# fmskill\n\nBody.\n", encoding="utf-8")
+                self.assertEqual(verdict, self._exit(ANALYZE, skill), "analyze_gaps.py")
+                self.assertEqual(verdict, self._exit(VALIDATE, skill), "validate_skill.py")
 
     def test_both_gates_expose_the_same_json_envelope_shape(self):
         """Two lists and a status, under each tool's own names."""
