@@ -126,6 +126,13 @@ spacing:
   2xl: 32px
   3xl: 48px
   4xl: 64px
+motion:
+  state:
+    duration: 80ms
+    timingFunction: linear
+  panel:
+    duration: 160ms
+    timingFunction: ease-out
 components:
   button-primary:
     backgroundColor: "{colors.primary}"
@@ -264,7 +271,7 @@ colour. In a grid of 2000 rows, a colour that means four things means nothing;
 a colour that appears once per screen is a wayfinding device. Section "Do's and
 Don'ts" names what carries each of the other roles.
 
-**What this file defines.** All five token sections are populated, so `omitted`
+**What this file defines.** All six token sections are populated, so `omitted`
 is empty. Naming a populated section in `omitted` raises `redundant-omission`,
 so the list stays empty rather than decorative.
 
@@ -383,8 +390,10 @@ on purpose.
 value and every one is a multiple of 4 — the ten scales use 16, 20, 24, 28 and
 36. A dense grid aligns to a 4px vertical rhythm, and a unitless multiplier of
 1.5 on a 14px body produces 21px, which is off the grid and drifts a row out of
-alignment after twenty rows. Absolute line heights also survive `export
---format css-tailwind`, which drops unitless values.
+alignment after twenty rows. The price is that a px value does not follow its
+font size: change one of the pair and the other has to change with it. Both
+Tailwind exports carry the px value as written. `dtcg` accepts a multiplier only
+and converts 20px on 14px to 1.429.
 
 **Weight and tracking.** Three weights: 400 for reading text, 600 for emphasis
 and headings, 700 for the page title only. Tracking is positive once, at
@@ -502,6 +511,58 @@ radii render inconsistently across browsers at 1x.
 removable". Filter chips are removable. Buttons are not. A pill-shaped button
 would tell an operator they can dismiss the primary action.
 
+## Motion & Micro-interaction
+
+Two tokens, and a longer list of things that get neither.
+
+| Token | Value | Applied to |
+| :--- | :--- | :--- |
+| `motion.state` | 80ms, `linear` | the fill of a button, a nav item or a chip under the pointer or a press |
+| `motion.panel` | 160ms, `ease-out` | the 384px edit panel opening; a popover or dropdown opening |
+
+80ms is under the point where a change feels like a wait. An operator who walks
+down the table with the arrow keys crosses several rows a second, and a slower
+fill would trail behind the cursor.
+
+**The table never animates.** Selection moves from row to row in one frame. A
+sort, a filter or a refresh replaces the rows in place: with 27 of them on screen,
+sliding rows to new positions puts every line in motion at the moment the operator
+is looking for one. A value that changed on the server is not flashed either. It
+is marked by a `badge-*`, which is still there when the operator looks back.
+
+Closing takes no time at all: the edit panel and the popover disappear in one
+frame, because the next action is already on the sheet behind them.
+
+Under `prefers-reduced-motion: reduce` the panel opens in one frame as well, and
+`motion.state` stays, since a fill does not travel.
+
+## Voice & Content Strategy
+
+The interface reports and names; it does not chat. An operator reads each of these
+strings dozens of times in a shift, so every word that carries no fact is removed.
+
+| Where | Rule | String |
+| :--- | :--- | :--- |
+| `button-primary` | verb and object | `Release shipment` |
+| `button-danger` | the verb, the count and what is lost | `Delete 14 rows` |
+| `table-header-cell` | one or two words, the unit here and not in the cells | `Weight, kg` |
+| `badge-healthy`, `badge-failed` | the state in one word | `Healthy`, `Failed` |
+| `filter-chip` | field, then value | `Status: queued` |
+| empty table | the cause and the way out | `No shipments match 3 filters. Clear filters` |
+| field error | the row, the value, the limit | `Row 212: quantity 1,400 exceeds stock 1,250` |
+
+- **Numbers are exact.** `1,204 rows`, never `1.2k` or `many`. The operator is here
+  to reconcile them.
+- **Times are absolute.** `14:05`, never `5 minutes ago`. Two relative times in
+  adjacent rows cannot be compared, and both are wrong by the next refresh.
+- **No `OK`, no `Yes`.** A confirmation repeats the verb it confirms, so that a
+  dialog can be answered without reading its body.
+- **No apology and no exclamation mark** in a message. "Oops" in front of a failed
+  reconciliation costs the line its first word.
+- **Russian and English are the two languages.** `Отгрузка 4417` and
+  `Shipment 4417` fill the same cell; a `table-header-cell` label that fits only in
+  English is shortened in both.
+
 ## Components
 
 Fourteen components. Every `backgroundColor` / `textColor` pair below was
@@ -609,5 +670,5 @@ and can be checked against a built screen or against this file.
    `surface-container`. On `surface-container-highest` that pair measures
    5.18:1 — legal under AA, and the thinnest text in the system. Use
    `on-surface` there.
-9. Do not name a populated section in `omitted`. All five sections here carry
+9. Do not name a populated section in `omitted`. All six sections here carry
    tokens, so `omitted` stays `[]`; naming one raises `redundant-omission`.

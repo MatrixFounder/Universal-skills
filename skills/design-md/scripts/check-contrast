@@ -24,14 +24,21 @@
 # (`export --format json-tailwind`), which resolves `{colors.x}` references and
 # converts every CSS color notation to hex. No colour value is parsed here.
 #
+# Grouped tokens (`colors.light.surface`, `colors.dark.surface`) come back from
+# that export as NESTED objects. They are flattened to the dotted names a
+# `{colors.dark.surface}` reference uses, and each theme is paired on its own:
+# `light.on-surface` on `light.surface`, never on `dark.surface`. The upstream
+# rule checks no palette pair at all, so a palette that skipped this step would
+# pass with its dark theme unread.
+#
 # One thing the export cannot supply is components: no export format carries
 # them. A component that declares a backgroundColor and no textColor is
 # therefore invisible to every instrument in this skill — the upstream
 # `contrast-ratio` rule needs both colours to fire, and this script checks the
-# palette. So the `components:` block of the file's own frontmatter is read
-# directly, by a shallow two-level key scan (`read_components`), for the sole
-# purpose of NAMING those components in the report. No ratio is invented for
-# them and they never decide the exit code.
+# palette. So the `components:` block of the file's own YAML (frontmatter, or a
+# `yaml` code block in the body) is read directly, by a shallow two-level key
+# scan (`read_components`), for the sole purpose of NAMING those components in
+# the report. No ratio is invented for them and they never decide the exit code.
 
 import argparse
 import atexit
@@ -44,9 +51,9 @@ import shutil
 import subprocess
 import sys
 
-PKG = "@google/design.md@0.4.0"
+PKG = "@google/design.md@0.5.0"
 TOOL = "check-contrast"
-TOOL_VERSION = "1.0"
+TOOL_VERSION = "1.1"
 
 # --- exit codes -------------------------------------------------------------
 EXIT_OK = 0            # every intended pair meets the selected gate
@@ -82,6 +89,13 @@ DECORATIVE_UI_SUFFIX = "-variant"
 # foreground a designer puts on ANY neutral background; a key-colour content
 # token (on-primary, on-error) belongs on its own key colour and nowhere else.
 NEUTRAL_FAMILIES = {"surface", "background"}
+
+# A group whose name holds one of these words is a theme: an alternative to its
+# siblings, not a neighbour of them. The format reserves no group name, so this
+# is a naming heuristic like the ones above. A group with any other name counts
+# as a theme when it defines its own `surface` or `background`.
+THEME_WORDS = {"light", "dark", "dim", "day", "night", "contrast", "mode",
+               "theme"}
 
 HEX_RE = re.compile(r"^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 DIM_RE = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*(px|rem|em)\s*$", re.IGNORECASE)
@@ -240,6 +254,150 @@ def classify(name, rgba):
     return "bg", "surface", "luminance %.3f >= %.4f pivot" % (lum, PIVOT_LUMINANCE)
 
 
+# ---------------------------------------------------------------------------
+# grouped tokens
+# ---------------------------------------------------------------------------
+
+def flatten_colors(node, prefix=""):
+    """theme.extend.colors -> [(dotted token name, value)], in file order.
+
+    The exporter nests a grouped colour: {"dark": {"surface": "#10130e"}}. When
+    a token and a group share a name it writes the token as DEFAULT:
+    {"primary": {"DEFAULT": "#1b4d3e", "light": "#7fb39c"}}.
+    """
+    out = []
+    for key, value in node.items():
+        if key == "DEFAULT" and prefix:
+            name = prefix
+        else:
+            name = "%s.%s" % (prefix, key) if prefix else key
+        if isinstance(value, dict):
+            out.extend(flatten_colors(value, name))
+        else:
+            out.append((name, value))
+    return out
+
+
+def carries_role(word):
+    """True when one group or token name segment says what the colour is for."""
+    for s in segments(word):
+        if s in UI_WORDS or s in FG_WORDS or s in BG_WORDS or s in MD3_KEYS \
+                or s in ("on", "inverse", "container"):
+            return True
+    return False
+
+
+class Palette(object):
+    """Dotted token names split into theme, group and role name.
+
+    `light.on-surface` is theme `light`, role name `on-surface`;
+    `brand.primary` is group `brand`, role name `primary`; `text.muted` is no
+    group at all, because `text` already names the role, so its role name is
+    `text-muted`. The role name is what classification and MD3 pairing read. An
+    ungrouped token is its own role name in the outermost theme "".
+    """
+
+    def __init__(self, names):
+        parts = dict((n, n.split(".")) for n in names)
+        # A group that directly holds an `on-*` / `inverse-*` token is a group
+        # even when its own name reads as a role (`base.on-surface`).
+        holders = set()
+        for p in parts.values():
+            if len(p) > 1 and re.match(r"(on|inverse)-", p[-1].lower()):
+                holders.add(tuple(p[:-1]))
+
+        scope_of = {}
+        for name, p in parts.items():
+            cut = 0
+            while cut < len(p) - 1 and not carries_role(p[cut]):
+                cut += 1
+            for i in range(len(p) - 1, cut, -1):
+                if tuple(p[:i]) in holders:
+                    cut = i
+                    break
+            scope_of[name] = tuple(p[:cut])
+
+        self.role = dict((n, "-".join(parts[n][len(scope_of[n]):]))
+                         for n in names)
+        grounds = set(scope_of[n] for n in names
+                      if md3_family(self.role[n]) in NEUTRAL_FAMILIES
+                      and not self.role[n].lower().startswith("on-"))
+        self.theme, self.group = {}, {}
+        for name in names:
+            scope = scope_of[name]
+            cut = 0
+            for i in range(len(scope), 0, -1):
+                if scope[:i] in grounds or \
+                        THEME_WORDS.intersection(segments(scope[i - 1])):
+                    cut = i
+                    break
+            self.theme[name] = scope[:cut]
+            self.group[name] = scope[cut:]
+
+        # Outermost first, so a pair that two themes share is reported once,
+        # under the theme that declares it.
+        found = []
+        for name in names:
+            if self.theme[name] not in found:
+                found.append(self.theme[name])
+        self.theme_paths = sorted(found, key=len)
+        self.themes = [".".join(t) for t in self.theme_paths if t]
+
+        # What each theme contains: its own tokens, plus every token of an
+        # enclosing theme that it does not redefine.
+        self.effective = {}
+        for theme in self.theme_paths:
+            view = {}
+            for name in sorted(names, key=lambda n: len(self.theme[n])):
+                outer = self.theme[name]
+                if theme[:len(outer)] == outer:
+                    view[(self.group[name], self.role[name])] = name
+            self.effective[theme] = view
+        self._members = [set(v.values()) for v in self.effective.values()]
+
+    def coexist(self, a, b):
+        """False for two tokens that no single theme contains together."""
+        return any(a in m and b in m for m in self._members)
+
+    def views(self):
+        """-> [(theme, {role name: token})], one per theme and group."""
+        out = []
+        for theme in self.theme_paths:
+            by_group = {}
+            for (group, role), name in self.effective[theme].items():
+                by_group.setdefault(group, {})[role] = name
+            out.extend((theme, by_group[g]) for g in by_group)
+        return out
+
+    def intended(self):
+        """`intended_pairs` inside each theme, mapped back to token names."""
+        pairs, unpaired, seen, placed = [], [], set(), set()
+        for theme, view in self.views():
+            found, notes = intended_pairs(view)
+            for fg, bg, role, why in found:
+                key = (view[fg], view[bg])
+                if key in seen:
+                    continue
+                seen.add(key)
+                for end, name in zip(("foreground", "background"), key):
+                    if theme and self.theme[name] != theme:
+                        outer = ".".join(self.theme[name])
+                        why += ("; theme `%s` takes its %s from %s"
+                                % (".".join(theme), end,
+                                   "`%s`" % outer if outer else "the top level"))
+                pairs.append((key[0], key[1], role, why))
+            placed.update(view[fg] for fg, _, role, _ in found
+                          if role == "text")
+            unpaired.extend((view[fg], fg, base) for fg, base in notes)
+        out = []
+        for name, role, base in unpaired:
+            if name in placed or name in [o[0] for o in out]:
+                continue
+            out.append((name, name[:len(name) - len(role)] + base
+                        if name.endswith(role) else base))
+        return pairs, ["'%s' has no base token '%s' to sit on." % o for o in out]
+
+
 SURFACE_FAMILY = (
     "surface", "surface-dim", "surface-bright", "surface-container",
     "surface-container-lowest", "surface-container-low",
@@ -251,7 +409,9 @@ SURFACE_FAMILY = (
 def intended_pairs(colors):
     """MD3 semantic pairing: which foreground is DESIGNED to sit on which
     background. Returns (pairs, notes) where pairs is a list of
-    (fg_name, bg_name, role, why) and notes records on-* tokens with no base.
+    (fg_name, bg_name, role, why) and notes lists (fg_name, missing_base) for
+    every on-* token with no base. Names are role names within one theme; see
+    `Palette.intended`.
     """
     names = list(colors)
     have = set(names)
@@ -288,7 +448,7 @@ def intended_pairs(colors):
                     placed = True
                     break
         if not placed:
-            notes.append("'%s' has no base token '%s' to sit on." % (name, base))
+            notes.append((name, base))
         # a *-dim sibling of the base is the same surface at another tone
         add(name, base + "-dim", "text", "MD3: dim tone of %s" % base)
 
@@ -391,7 +551,7 @@ def read_typography(extend):
 # ---------------------------------------------------------------------------
 
 def run_export(path, timeout):
-    """cd /tmp && npx --yes @google/design.md@0.4.0 export <abs> --format json-tailwind
+    """cd /tmp && npx --yes @google/design.md@0.5.0 export <abs> --format json-tailwind
 
     /tmp is used deliberately: running npx inside a workspace that declares a
     `design.md` bin shadows the package and the call fails.
@@ -595,14 +755,64 @@ KEY_RE = re.compile(
 COLOR_REF_RE = re.compile(r"^\{colors\.([^}]+)\}$")
 
 
+FENCE_RE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*([^\s`]*)[^`]*$")
+
+
+def yaml_blocks(text):
+    """-> [list of lines], the frontmatter first, then each body YAML block.
+
+    Upstream reads tokens from the `---` frontmatter and from every body code
+    block whose language is `yaml` or `yml`, so both can hold `components:`. A
+    ```yaml line inside a longer fence is the text of that outer block, not a
+    block of its own.
+    """
+    lines = text.splitlines()
+    blocks = []
+    body_start = 0
+    start = None
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        if line.strip().lstrip("\ufeff").rstrip() == "---":
+            start = i
+        break
+    if start is not None:
+        for j in range(start + 1, len(lines)):
+            if lines[j].rstrip() in ("---", "..."):
+                blocks.append(lines[start + 1:j])
+                body_start = j + 1
+                break
+
+    fence, indent, lang, held = None, 0, "", []
+    for line in lines[body_start:]:
+        if fence is None:
+            m = FENCE_RE.match(line)
+            if m:
+                fence, indent = m.group(2), len(m.group(1))
+                lang, held = m.group(3), []
+            continue
+        stripped = line.strip()
+        if stripped and len(stripped) >= len(fence) \
+                and not stripped.strip(fence[0]):
+            if lang in ("yaml", "yml"):
+                blocks.append(held)
+            fence = None
+            continue
+        lead = len(line) - len(line.lstrip(" "))
+        held.append(line[min(indent, lead):])
+    if fence is not None and lang in ("yaml", "yml"):
+        blocks.append(held)
+    return blocks
+
+
 def read_components(path):
-    """Shallow scan of the `components:` block in the file's own frontmatter.
+    """Shallow scan of the `components:` block in the file's own YAML.
 
     Returns (components, status). `components` maps a component name to a dict
     of the sub-token names it declares -> their literal text. `status` is:
       "read"           the block was found and scanned
-      "absent"         the frontmatter declares no components block
-      "no-frontmatter" the file opens with no `---` frontmatter
+      "absent"         the file's YAML declares no components block
+      "no-yaml"        the file has no frontmatter and no `yaml` code block
       "unreadable"     a components block exists in a shape this scan does not
                        read (flow mapping, tab indentation, unreadable file)
 
@@ -620,30 +830,19 @@ def read_components(path):
     except OSError:
         return {}, "unreadable"
 
-    lines = text.splitlines()
-    start = None
-    for i, line in enumerate(lines):
-        if not line.strip():
-            continue
-        if line.strip().lstrip("\ufeff").rstrip() == "---":
-            start = i
-        break
-    if start is None:
-        return {}, "no-frontmatter"
-    end = None
-    for j in range(start + 1, len(lines)):
-        if lines[j].rstrip() in ("---", "..."):
-            end = j
-            break
-    if end is None:
-        return {}, "no-frontmatter"
-    body = lines[start + 1:end]
-
-    idx, trailing = None, ""
-    for i, line in enumerate(body):
-        m = re.match(r"^components\s*:\s*(.*)$", line)
-        if m:
-            idx, trailing = i, m.group(1).strip()
+    blocks = yaml_blocks(text)
+    if not blocks:
+        return {}, "no-yaml"
+    # One block at most can hold the key: upstream rejects a top-level key that
+    # two blocks define.
+    body, idx, trailing = [], None, ""
+    for body in blocks:
+        for i, line in enumerate(body):
+            m = re.match(r"^components\s*:\s*(.*)$", line)
+            if m:
+                idx, trailing = i, m.group(1).strip()
+                break
+        if idx is not None:
             break
     if idx is None:
         return {}, "absent"
@@ -700,6 +899,8 @@ def resolve_fill(raw, colors):
     if m:
         token = m.group(1)
         rgba = colors.get(token)
+        if rgba is None and token.endswith(".DEFAULT"):
+            rgba = colors.get(token[:-len(".DEFAULT")])
         return token, (hexof(rgba) if rgba is not None else None)
     rgba = parse_hex(value)
     if rgba is not None:
@@ -748,8 +949,9 @@ def unchecked_fills(components, colors):
 
 
 COMPONENT_STATUS_TEXT = {
-    "absent": "no components block in the frontmatter",
-    "no-frontmatter": "no `---` frontmatter to read components from",
+    "absent": "no components block in the file's YAML",
+    "no-yaml": "no `---` frontmatter and no `yaml` code block to read "
+               "components from",
     "unreadable": "components block not in a shape this scan reads "
                   "(flow mapping or tab indentation) — the check did not run",
 }
@@ -993,9 +1195,9 @@ what it does
   `cd /tmp && npx --yes %(pkg)s export <FILE> --format json-tailwind`,
   which resolves {colors.x} references and converts every CSS colour notation
   to lowercase hex. No colour value is parsed here. The one thing read from the
-  file directly is the `components:` block of its frontmatter, because no
-  export format carries components — see "components with a fill and no label
-  colour". The first npx run may take ~30s while npm fetches the package;
+  file directly is the `components:` block of its YAML, because no export
+  format carries components — see "components with a fill and no label colour".
+  The first npx run may take ~30s while npm fetches the package;
   later runs hit the npx cache.
 
 role classification — THIS IS A NAMING HEURISTIC, not a semantic analysis
@@ -1016,6 +1218,20 @@ role classification — THIS IS A NAMING HEURISTIC, not a semantic analysis
        contrast against white equals contrast against black.
   A token named outside these conventions lands in rule 7 and may be placed on
   the wrong side. Rename it, or read the classification table in --json.
+
+grouped tokens and themes
+  `colors` may nest: `dark: {surface: ..., on-surface: ...}` defines the tokens
+  `dark.surface` and `dark.on-surface`, and --pair takes those names. The
+  segments before the first one that names a role are the token's groups; the
+  rest, joined with `-`, is the role name every rule above and below reads.
+  `dark.on-surface` is read as `on-surface`, `text.muted` as `text-muted`.
+  A group is a THEME when its name holds one of {%(themes)s}
+  or when it defines its own `surface` or `background`. Each theme is paired on
+  its own. It takes from the top level every token that it does not define, so
+  a shared `outline` is checked against the surface of both themes. Tokens of
+  two different themes are never paired, in the intended list or in the matrix.
+  Put the theme first. `surface: {light: ..., dark: ...}` gives the role names
+  `surface-light` and `surface-dark`, which no theme rule applies to.
 
 non-text roles: gated, and decorative
   WCAG 2.x SC 1.4.11 (Non-text Contrast) requires %(ui_gate).1f:1 for visual
@@ -1086,7 +1302,8 @@ components with a fill and no label colour
   silence is indistinguishable from a pass, and the token most often affected
   is the product's most saturated fill.
   No export format carries components, so the `components:` block of the file's
-  own frontmatter is read directly by a shallow two-level key scan. Only key
+  own YAML — the frontmatter, or a `yaml` code block in the body — is read
+  directly by a shallow two-level key scan. Only key
   NAMES are read; colour values still come from the export. A block the scan
   cannot read (flow mapping, tab indentation) is reported as unread rather than
   reported as empty.
@@ -1156,9 +1373,11 @@ examples
   scripts/check-contrast DESIGN.md --pair tertiary,surface
   scripts/check-contrast DESIGN.md --pair outline-variant,surface --min 3.0
   scripts/check-contrast DESIGN.md --pair on-primary,primary --json
+  scripts/check-contrast DESIGN.md --pair dark.on-surface,dark.surface
   scripts/check-contrast --self-test
 """ % {"pkg": PKG, "pivot": PIVOT_LUMINANCE, "rem": REM_ROOT_PX,
        "ui": ", ".join(sorted(UI_WORDS)), "ui_gate": T_UI,
+       "themes": ", ".join(sorted(THEME_WORDS)),
        "aa": T_AA, "aa_large": T_AA_LARGE, "aaa": T_AAA}
 
 
@@ -1262,8 +1481,9 @@ def main(argv):
         return fail("%s defines no colors — nothing to check. Add a `colors:` "
                     "map to the frontmatter." % path, EXIT_EXPORT)
 
+    flat_colors = flatten_colors(raw_colors)
     colors, unreadable = {}, []
-    for name, value in raw_colors.items():
+    for name, value in flat_colors:
         rgba = parse_hex(value)
         if rgba is None:
             unreadable.append({"token": name, "value": value})
@@ -1285,10 +1505,11 @@ def main(argv):
             args.minimum if args.minimum is not None else args.level,
             path, args.json)
 
+    palette = Palette(list(colors))
     roles = {}
     fg_names, bg_names = [], []
     for name, rgba in colors.items():
-        side, role, basis = classify(name, rgba)
+        side, role, basis = classify(palette.role[name], rgba)
         roles[name] = {"token": name, "hex": hexof(rgba), "side": side,
                        "role": role, "basis": basis,
                        "luminance": round(relative_luminance(rgba), 4)}
@@ -1297,7 +1518,7 @@ def main(argv):
     bg_names.sort()
 
     skipped = []
-    intended, notes = intended_pairs(colors)
+    intended, notes = palette.intended()
     intended_rows = []
     intended_keys = set()
     for fg, bg, role, why in intended:
@@ -1315,14 +1536,15 @@ def main(argv):
     if not args.no_matrix:
         for bg in bg_names:
             for fg in fg_names:
-                if (fg, bg) in intended_keys:
+                if (fg, bg) in intended_keys or not palette.coexist(fg, bg):
                     continue
                 fg_role = roles[fg]["role"]
                 role = fg_role if fg_role in ("ui", "ui-decorative") else "text"
                 row, skip = build_pair(fg, bg, colors, role, False,
                                        "classified pair", gate_text, gate_ui,
                                        args.strict_decorative,
-                                       is_plausible(fg, fg_role, bg))
+                                       is_plausible(palette.role[fg], fg_role,
+                                                    palette.role[bg]))
                 if skip:
                     skipped.append(skip)
                     continue
@@ -1381,8 +1603,9 @@ def main(argv):
                 "of the foreground's own MD3 family",
         },
         "palette": {
-            "colors": len(raw_colors),
+            "colors": len(flat_colors),
             "parsed": len(colors),
+            "themes": palette.themes,
             "unreadable": unreadable,
             "foreground_candidates": [roles[n] for n in fg_names],
             "background_candidates": [roles[n] for n in bg_names],
@@ -1396,7 +1619,7 @@ def main(argv):
             "scan_status": components_status,
             "scan_status_note": COMPONENT_STATUS_TEXT.get(
                 components_status,
-                "the `components:` block of the frontmatter was read"),
+                "the `components:` block of the file's YAML was read"),
             "declared": len(components),
             "unchecked_fills": fills,
             "unchecked_fills_note":
@@ -1437,6 +1660,11 @@ def main(argv):
     out.append("%s — %s" % (TOOL, path))
     out.append("palette: %d colors -> %d foreground candidates, %d background "
                "candidates" % (len(colors), len(fg_names), len(bg_names)))
+    if palette.themes:
+        out.append("themes: %s — each is paired on its own, and takes from the "
+                   "top level" % ", ".join(palette.themes))
+        out.append("        what it does not define; tokens of two themes are "
+                   "never paired")
     out.append("gate: text %.2f:1, non-text/UI %.2f:1, decorative %s  (%s %s)"
                % (gate_text, gate_ui,
                   ("%.2f:1" % gate_ui) if args.strict_decorative

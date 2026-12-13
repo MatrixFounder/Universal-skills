@@ -15,7 +15,7 @@ Follow the steps in order. Each procedure ends with §4, the mandatory lint step
    with an absolute path to the file:
 
    ```bash
-   cd /tmp && npx --yes @google/design.md@0.4.0 lint /ABS/PATH/DESIGN.md
+   cd /tmp && npx --yes @google/design.md@0.5.0 lint /ABS/PATH/DESIGN.md
    ```
 
    A workspace with its own `design.md` entry shadows the bin name, so `cd /tmp`
@@ -127,6 +127,11 @@ prefixes and the `-container` / `-fixed` / `-dim` / `-bright` / `-tint` /
 `warm-grey-500` produces one warning per renamed token. Keep the template's MD3
 names. Express the brand in the values and the prose.
 
+**A second theme is a group, not a second set of names.** A brief that asks for a
+light and a dark version gets two groups, `light` and `dark`, with the same MD3
+names inside each, and a `-dark` variant of every component that changes with the
+theme (`spec-anatomy.md` §3.4). A brief that names one theme gets flat colors.
+
 **Audit the invariants after substituting.** Both commands are dependency-free
 and were run against a fixture on this host.
 
@@ -188,7 +193,7 @@ Everything the description did not decide goes into `omitted`. Do not invent it.
 
 `omitted` accepts a mixed array of bare strings and `{section, reason}` objects.
 The valid section names are exactly `colors`, `typography`, `spacing`,
-`rounded`, `components`. Any other name — `elevation`, `shapes`, `layout`,
+`rounded`, `components`, `motion`. Any other name — `elevation`, `shapes`, `layout`,
 `states` — produces an `unknown-omission` warning.
 
 ```yaml
@@ -203,9 +208,11 @@ Two rules police this field. Naming a section that has no tokens emits
 *does* have tokens emits `redundant-omission` at warning level. Remove the
 omission or remove the tokens; do not keep both.
 
-Concerns with no matching section name — motion, dark theme, iconography,
-illustration, voice — belong in body prose under the nearest canonical heading,
-not in `omitted`.
+Concerns with no matching section name — dark theme, iconography, illustration —
+belong in body prose under the nearest canonical heading, not in `omitted`. Voice
+has a section of its own, `## Voice & Content Strategy`. A description usually
+says more about tone than about numbers, so write that section from its words and
+quote them; where it says nothing, one sentence that says so is enough.
 
 ### A.6 Lint and fix
 
@@ -234,6 +241,7 @@ fact in this table and treat it accordingly.
 | Whether the accent appears in one role or several | The opacity of muted text | Motion, transitions, duration |
 | Text alignment and measure | Shadow offset, blur, and spread | Responsive breakpoints and the layout below them |
 | The presence of a distinct icon set | The visible grid column count | Error, empty, loading, and skeleton states |
+| Label wording, casing, number and date formats, where text is legible | The tone, from a handful of strings | The wording of every message this screen does not show |
 
 Two facts constrain the middle column further. A retina capture multiplies every
 pixel measurement by the device pixel ratio, and the image does not reliably
@@ -529,13 +537,14 @@ The usual absences in a single static screenshot:
 | Error, empty, loading, and skeleton states | Body prose under `## Components` |
 | Every spacing step not exercised on this one screen | `omitted: [spacing]`, or a partial `spacing` map plus prose |
 | Radius steps not exercised on this one screen | `omitted: [rounded]`, or a partial map plus prose |
-| Motion, transition duration, easing | Body prose under `## Elevation & Depth` |
+| Motion, transition duration, easing | `omitted: [{section: motion, reason: …}]`, and one sentence under `## Motion & Micro-interaction` |
+| Wording of errors, empty states, confirmations | Body prose under `## Voice & Content Strategy`, named as undecided |
 | Responsive behaviour and breakpoints | Body prose under `## Layout` |
 | Iconography and illustration | Body prose under `## Shapes` |
 | Text sizes below the two or three visible | Partial `typography` map plus prose |
 
-Only `colors`, `typography`, `spacing`, `rounded`, and `components` are valid
-`omitted` section names. Everything else in the left column is prose. Writing
+Only `colors`, `typography`, `spacing`, `rounded`, `components`, and `motion` are
+valid `omitted` section names. Everything else in the left column is prose. Writing
 `- states` or `- dark-theme` into `omitted` produces an `unknown-omission`
 warning.
 
@@ -544,7 +553,7 @@ Declaring `spacing` or `rounded` in `omitted` also suppresses the
 states that the value is undecided rather than staying silent about it.
 
 **A component whose text was never rendered.** `omitted` is section-granular and
-nothing finer. The five names above are section names; a token path is rejected
+nothing finer. The six names above are section names; a token path is rejected
 by the same rule that rejects `states`:
 
 ```text
@@ -626,10 +635,11 @@ NEEDS CONFIRMATION — I did not extract this, I chose it:
     Candidates: <A>, <B>, <C>. I wrote <A> as a placeholder.
 
 OMITTED — declared in the file, not guessed:
+  - motion — a still image shows no duration and no easing
   - components — <reason>
   - <further sections, each with its reason>
   Not in the file at all, and not omittable as a section: hover/focus/disabled
-  states, the dark theme, motion, breakpoints. These are named in body prose.
+  states, the dark theme, breakpoints. These are named in body prose.
 
 LINT: <E> errors, <W> warnings, <I> infos.
 CONTRAST: <component>.<backgroundColor> on <textColor> measures <R>:1, below the
@@ -706,8 +716,11 @@ Open it before drafting your own and read it against the steps below.
    instead of passing in silence.
 8. **`omitted`.** Apply B.4. Give every entry a reason that names the screenshot
    as the limit.
-9. **Body prose.** Write all eight sections in canonical order. Under
-   `## Components`, name the states the image did not show.
+9. **Body prose.** Write all ten sections in canonical order. Under
+   `## Components`, name the states the image did not show. Under
+   `## Voice & Content Strategy`, quote the strings the screen shows and derive the
+   pattern from them — a verb or a noun on buttons, the case of headers, the form of
+   a number — and claim nothing about messages it does not show.
 10. **Lint.** §4.
 11. **Hand back.** Apply B.5.
 
@@ -1158,8 +1171,14 @@ implied by the high-count sizes, and report the ratio you settled on.
    codebase called them. The codebase's `bg` / `surface` / `accent` becomes
    `background` / `surface` / `primary`.
 3. Define `components` only for controls that exist in the codebase.
-4. Put everything the codebase did not settle into `omitted` with a reason.
-5. Write all eight body sections in canonical order. The codebase supplies
+4. Where the codebase has a light and a dark set (`.dark`, `[data-theme]`,
+   `prefers-color-scheme`), write two groups, `light` and `dark`, and leave at the
+   top level what both share (`spec-anatomy.md` §3.4). Give each component that
+   changes with the theme a `-dark` variant, or `orphaned-tokens` warns once for
+   every dark token. Harvested `transition` and `animation` values go into `motion`,
+   in milliseconds: `0.2s` becomes `200ms`.
+5. Put everything the codebase did not settle into `omitted` with a reason.
+6. Write all ten body sections in canonical order. The codebase supplies
    values; the rationale is yours, and it must be written, not left as the
    template's.
 
@@ -1170,7 +1189,7 @@ the two directions is the only mechanical check that the extraction did not lose
 or invent values.
 
 ```bash
-cd /tmp && npx --yes @google/design.md@0.4.0 export /ABS/PATH/DESIGN.md \
+cd /tmp && npx --yes @google/design.md@0.5.0 export /ABS/PATH/DESIGN.md \
   --format json-tailwind > /ABS/PATH/roundtrip.json
 ```
 
@@ -1206,7 +1225,7 @@ console.log("only in DESIGN.md:", only(b, a).join(" ") || "(none)");
 
 ```text
 only in config   : sans-serif system-ui
-only in DESIGN.md: #1c222b #8b949e #e6edf3 #f85149 #ffffff 400
+only in DESIGN.md: #1c222b #8b949e #e6edf3 #f85149 #ffffff 1.5 400
 ```
 
 Read both directions:
@@ -1217,22 +1236,22 @@ Read both directions:
   dropped, per C.3.
 - **Only in DESIGN.md** is what the extraction added. Here they are the four
   colors harvested from raw CSS custom properties that never reached the
-  Tailwind config, `#ffffff` from the `text-white` utility in the markup, and
-  the `fontWeight`. Expected for this input. A value in this column that came
+  Tailwind config, `#ffffff` from the `text-white` utility in the markup, the
+  body `lineHeight` of `1.5`, and the `fontWeight`. Expected for this input. A value in this column that came
   from nowhere in the codebase is an invention; remove it.
 
-Two known lossy points, verified on this host: a unitless `lineHeight` is
-dropped by both `css-tailwind` and `json-tailwind`, so the exported
-`fontSize` tuple carries `fontWeight` but no line height. Do not claim
-round-trip fidelity for line height. And `css-vars` emits radii as
-`--rounded-*` while `css-tailwind` emits `--radius-*`; a comparison across
-those two formats must normalise the prefix first.
+Two known lossy points, verified on this host: `motion` tokens reach
+`json-tailwind` only, so a v4 stylesheet has to be compared with the `motion` map
+by eye. Line height is no longer lossy: since 0.5.0 a unitless `lineHeight`
+arrives in both Tailwind formats, so a missing one is a real delta. And
+`css-vars` emits radii as `--rounded-*` while `css-tailwind` emits `--radius-*`;
+a comparison across those two formats must normalise the prefix first.
 
 **Regression check across revisions.** `diff` compares two DESIGN.md files and
 exits 1 when the later file lints worse than the earlier one.
 
 ```bash
-cd /tmp && npx --yes @google/design.md@0.4.0 diff /ABS/PATH/DESIGN.prev.md /ABS/PATH/DESIGN.md
+cd /tmp && npx --yes @google/design.md@0.5.0 diff /ABS/PATH/DESIGN.prev.md /ABS/PATH/DESIGN.md
 ```
 
 A benign revision — two tokens added, no new findings — exits 0. The `findings`
@@ -1317,7 +1336,7 @@ handing one back as finished is the failure this skill exists to prevent.
    The direct equivalent, if the wrapper is unavailable:
 
    ```bash
-   cd /tmp && npx --yes @google/design.md@0.4.0 lint /ABS/PATH/DESIGN.md
+   cd /tmp && npx --yes @google/design.md@0.5.0 lint /ABS/PATH/DESIGN.md
    ```
 
    The wrapper prints a severity/rule/path/message table and a remedy list; add
@@ -1340,16 +1359,18 @@ handing one back as finished is the failure this skill exists to prevent.
    | Rule | Severity | Fix |
    | :--- | :--- | :--- |
    | `broken-ref` | error | The `{path}` resolves to nothing. Define the token or correct the path. |
+   | `broken-ref`, `External reference …` | error, warning | An inline `@path` points outside the DESIGN.md directory, or at a file or anchor that does not exist. Correct the path, or reword the code span. |
+   | *(no rule)*, with a path | error | The value at that path is not usable. Most often a number without a unit in `typography`: write `0px`, not `0`. |
    | `broken-ref` | warning | An unrecognised component sub-token. The closed set is `backgroundColor`, `textColor`, `typography`, `rounded`, `padding`, `size`, `height`, `width`. There is no sub-token for elevation or border color; move it to body prose. |
    | `contrast-ratio` | warning | A component pair is below 4.5:1. **Route 1** (authoring a system): change one of the two colors. **Routes 2 and 3** (documenting an existing product): keep the measured hex, leave the warning standing and explain it — B.6 step 7. Never silence it by deleting `textColor`: that hides the pair from every check (B.4). |
-   | `orphaned-tokens` | warning | A color is neither MD3-family-named nor referenced by a component. Rename it to the MD3 family, or reference it, or delete it. |
+   | `orphaned-tokens` | warning | A color is neither MD3-family-named nor referenced by a component. Rename it to the MD3 family, or reference it, or delete it. A grouped `dark.*` color is only cleared by a reference: add the `-dark` component variant. |
    | `missing-primary` | warning | `colors` has no `primary` key. Name the accent `primary`. |
    | `missing-typography` | warning | `colors` is populated and `typography` is empty. Define type or declare `typography` in `omitted`. |
    | `section-order` | warning | Reorder the H2 headings to the canonical sequence. |
    | `unknown-key` | warning | A top-level key close to a schema key, such as `colours`. Rename it. |
    | `token-like-ignored` | warning | A custom top-level key holding tokens. Export commands ignore it. Move its values under a schema key. |
    | `redundant-omission` | warning | A section is both declared in `omitted` and populated. Remove one. |
-   | `unknown-omission` | warning | An `omitted` entry outside `colors`, `typography`, `spacing`, `rounded`, `components`. Move it to body prose. |
+   | `unknown-omission` | warning | An `omitted` entry outside `colors`, `typography`, `spacing`, `rounded`, `components`, `motion`. Move it to body prose. |
    | `declared-omission` | info | The intended state. No action. |
    | `missing-sections` | info | `spacing` or `rounded` is empty. Populate it or declare it in `omitted`. |
    | `token-summary` | info | The token census. Read it as a sanity check on the counts, then leave it. |
@@ -1402,9 +1423,9 @@ for them:
 - Whether the values were copied from a well-known default palette.
 - Whether the accent is used in more than one role.
 - Whether `Do's and Don'ts` says anything specific to this product.
-- Whether the body prose contradicts the frontmatter — the linter reads H2
-  headings for ordering and nothing else of the body.
-- Whether all eight canonical sections are present. No rule requires them; the
+- Whether the body prose contradicts the frontmatter — the linter reads the H2
+  order, inline `@path` references and `yaml` blocks, and no prose.
+- Whether all ten canonical sections are present. No rule requires them; the
   upstream reference example lints clean with seven. Completeness is a house
   rule of this skill, enforced by the author, not by the tool.
 

@@ -4,7 +4,7 @@ Reference for the two DESIGN.md commands that read a finished file: `export`,
 which emits the frontmatter tokens in five other formats, and `diff`, which
 compares two revisions of a file and reports whether the later one lints worse.
 
-Every command below was run against `@google/design.md@0.4.0` on this host. All
+Every command below was run against `@google/design.md@0.5.0` on this host, last on 2026-12-13. All
 quoted output is verbatim. Samples are trimmed by whole lines where marked;
 nothing is reworded.
 
@@ -15,7 +15,7 @@ read), `linter-rules.md` (the eleven rules whose counts `diff` compares),
 Invocation used throughout:
 
 ```
-cd /tmp && npx --yes @google/design.md@0.4.0 <cmd> <ABSOLUTE-PATH>
+cd /tmp && npx --yes @google/design.md@0.5.0 <cmd> <ABSOLUTE-PATH>
 ```
 
 `cd /tmp` first: a workspace elsewhere shadows the bin name. Pass absolute
@@ -27,10 +27,10 @@ The sample file in every `export` example is
 
 ## 1. `export` in one paragraph
 
-`export` reads the YAML frontmatter and writes the tokens out in another
-format. The markdown body contributes nothing: two files with identical
-frontmatter and completely different bodies exported byte-identical `dtcg`
-output. The one non-token frontmatter field that reaches an export is
+`export` reads the YAML tokens and writes them out in another format. The prose of
+the body contributes nothing: two files with identical frontmatter and completely
+different prose exported byte-identical `dtcg` output. (A `yaml` code block in the
+body is not prose; its tokens are exported with the rest, `spec-anatomy.md` §1.1.) The one non-token frontmatter field that reaches an export is
 `description`, which `dtcg` emits as `$description`. `--format` is required;
 there is no default.
 
@@ -40,8 +40,9 @@ Two properties matter before you use it for anything:
    not fail on a file the linter rejects. `examples/fixture-broken.md` lints at
    `{"errors": 1, "warnings": 6, "infos": 1}` and exits 1, and the same file
    exports at exit 0. Lint first, export second.
-2. **`components` is exported by no format.** All five formats carry
-   `colors`, `typography`, `rounded`, and `spacing`. The component map — the
+2. **`components` is exported by no format.** The formats carry `colors`,
+   `rounded` and `spacing`, all but `css-vars` carry `typography`, and only
+   `json-tailwind` carries `motion`. The component map — the
    part of a DESIGN.md that says which token plays which role — is dropped by
    every one of them. Anything downstream that needs component bindings reads
    the DESIGN.md itself.
@@ -53,6 +54,7 @@ Two properties matter before you use it for anything:
 | Export succeeded | 0 |
 | `--format` omitted | 1 (help text + `ERROR  Missing required argument: --format`) |
 | `--format` not one of the five | 1 |
+| A token name that the CSS formats cannot use as an identifier | 1 |
 | File not found | 2 |
 
 An invalid format value is reported as a JSON error envelope on **stderr**;
@@ -62,6 +64,17 @@ stdout stays empty:
 {"error":"INVALID_FORMAT","message":"Invalid format \"scss\". Valid formats: css-tailwind, json-tailwind, tailwind, dtcg, css-vars"}
 ```
 
+A token name has to work as a CSS variable name. `css-tailwind` takes letters,
+digits and `-`; `css-vars` takes `_` as well. Anything else stops the export with
+the same kind of envelope. Verified on a token named `my color`:
+
+```text
+{"error":"INVALID_TOKEN_NAME","message":"Token name \"my color\" in colors is not a valid CSS identifier for css-vars export (each dot-separated segment may contain only letters, digits, \"-\" and \"_\")."}
+```
+
+0.4.0 wrote `--color-my color: …` from that name and exited 0. `json-tailwind` and
+`dtcg` still accept it, and `lint` does not report it.
+
 ### 1.2 Coverage matrix (measured, per source property)
 
 | Source | `css-tailwind` | `json-tailwind` / `tailwind` | `dtcg` | `css-vars` |
@@ -70,18 +83,35 @@ stdout stays empty:
 | `typography.<t>.fontFamily` | `--font-<t>` | `fontFamily.<t>` (array) | `typography.<t>.$value.fontFamily` | — |
 | `…fontSize` | `--text-<t>` | `fontSize.<t>[0]` | `…$value.fontSize` | — |
 | `…fontWeight` | `--font-weight-<t>` | `fontSize.<t>[1].fontWeight` | `…$value.fontWeight` | — |
-| `…lineHeight` (with unit) | `--leading-<t>` | `fontSize.<t>[1].lineHeight` | `…$value.lineHeight` (unit stripped) | — |
-| `…lineHeight` (unitless) | **dropped** | **dropped** | **dropped** | — |
+| `…lineHeight` (unitless) | `--leading-<t>` | `fontSize.<t>[1].lineHeight` | `…$value.lineHeight` | — |
+| `…lineHeight` (with unit) | `--leading-<t>` | `fontSize.<t>[1].lineHeight` | `…$value.lineHeight`, converted to a multiplier | — |
 | `…letterSpacing` | `--tracking-<t>` | `fontSize.<t>[1].letterSpacing` | `…$value.letterSpacing` | — |
 | `…fontFeature` | **dropped** | **dropped** | **dropped** | — |
 | `…fontVariation` | **dropped** | **dropped** | **dropped** | — |
 | `rounded.<s>` | `--radius-<s>` | `borderRadius.<s>` | `rounded.<s>.$value` | `--rounded-<s>` |
 | `spacing.<s>` | `--spacing-<s>` | `spacing.<s>` | `spacing.<s>.$value` | `--spacing-<s>` |
+| `motion.<m>` | **dropped** | `transitionDuration.<m>`, `transitionDelay.<m>`, `transitionTimingFunction.<m>` | **dropped** | **dropped** |
 | `components.<c>` | — | — | — | — |
 
-Read the two divergences off that table before §4 explains them: `rounded`
+Read the three divergences off that table before §4 explains them: `rounded`
 becomes `--radius-*` in Tailwind v4 output and `--rounded-*` in plain CSS
-output, and `css-vars` carries no typography at all.
+output, `css-vars` carries no typography at all, and motion reaches one format
+out of four. A dropped motion token leaves no message on stdout or stderr.
+
+**Grouped tokens** (`colors.dark.surface`, `rounded.card.lg`) keep their group, and
+each format spells it differently. Measured on one file:
+
+| Source | `css-tailwind` | `json-tailwind` | `dtcg` | `css-vars` |
+| :--- | :--- | :--- | :--- | :--- |
+| `colors.dark.surface` | `--color-dark-surface` | nested: `colors.dark.surface` | nested: `color.dark.surface` | `--color-dark-surface` |
+| `rounded.card.lg` | `--radius-card-lg` | flat: `borderRadius["card-lg"]` | nested: `rounded.card.lg` | `--rounded-card-lg` |
+| `spacing.sm.gutter` | `--spacing-sm-gutter` | flat: `spacing["sm-gutter"]` | nested: `spacing.sm.gutter` | `--spacing-sm-gutter` |
+| `typography.sm.headline` | `--text-sm-headline`, … | flat: `fontSize["sm-headline"]` | nested: `typography.sm.headline` | — |
+
+In `json-tailwind` a colour that shares its name with a group becomes `DEFAULT`:
+`primary` next to `primary.light` gives `"primary": {"DEFAULT": …, "light": …}`.
+No format turns `light` and `dark` into a media query or a selector; that mapping is
+the consumer's work.
 
 ---
 
@@ -96,7 +126,7 @@ utility classes from those namespaces, so `--color-primary` produces
 `bg-primary` / `text-primary` and `--radius-md` produces `rounded-md`.
 
 ```
-cd /tmp && npx --yes @google/design.md@0.4.0 export \
+cd /tmp && npx --yes @google/design.md@0.5.0 export \
   /ABS/PATH/examples/fixture-clean.md --format css-tailwind
 ```
 
@@ -111,6 +141,8 @@ cd /tmp && npx --yes @google/design.md@0.4.0 export \
   --font-label-lg: "Inter";
   --text-body-md: 16px;
   --text-label-lg: 14px;
+  --leading-body-md: 1.5;
+  --leading-label-lg: 1.4;
   --tracking-label-lg: 0.01em;
   --font-weight-body-md: 400;
   --font-weight-label-lg: 600;
@@ -121,10 +153,17 @@ cd /tmp && npx --yes @google/design.md@0.4.0 export \
 }
 ```
 
-Verified properties of that output: hex colors are lowercased; `fontFamily`
-keeps its quotes and is emitted as a bare family name with no fallback stack;
-declarations are grouped by category, not interleaved per token; `--prefix` is
-ignored.
+Verified properties of that output: hex colors are lowercased; declarations are
+grouped by category, not interleaved per token; `--prefix` is ignored. A
+`fontFamily` that holds a whole stack is split into a valid CSS list. The value
+`"IBM Plex Sans, 'Helvetica Neue', Arial, sans-serif"` gives
+
+```text
+  --font-body: "IBM Plex Sans", "Helvetica Neue", "Arial", sans-serif;
+```
+
+0.4.0 quoted the whole stack as one family name. The other two typography formats
+still carry it as one string.
 
 **Choose it when** the target project is Tailwind v4 (no `tailwind.config.js`,
 theme declared in CSS). Paste the block into the project's entry stylesheet
@@ -136,7 +175,7 @@ Emits a JSON object shaped for a v3 config's `theme.extend`. Typography is
 folded into Tailwind v3's `fontSize` tuple form: `[size, { …modifiers }]`.
 
 ```
-cd /tmp && npx --yes @google/design.md@0.4.0 export \
+cd /tmp && npx --yes @google/design.md@0.5.0 export \
   /ABS/PATH/examples/fixture-clean.md --format json-tailwind
 ```
 
@@ -163,12 +202,14 @@ cd /tmp && npx --yes @google/design.md@0.4.0 export \
         "body-md": [
           "16px",
           {
+            "lineHeight": "1.5",
             "fontWeight": "400"
           }
         ],
         "label-lg": [
           "14px",
           {
+            "lineHeight": "1.4",
             "letterSpacing": "0.01em",
             "fontWeight": "600"
           }
@@ -189,9 +230,25 @@ cd /tmp && npx --yes @google/design.md@0.4.0 export \
 
 Verified properties: the five keys `colors`, `fontFamily`, `fontSize`,
 `borderRadius`, `spacing` are **always present**, emitted as `{}` when the
-corresponding source map is empty; `fontFamily` values are one-element arrays,
-so a fallback stack has to be appended by hand; `fontWeight` becomes a
-**string** (`"400"`, not `400`).
+corresponding source map is empty; `fontFamily` values are one-element arrays —
+a stack stays one string inside it, so split it by hand; `fontWeight` and
+`lineHeight` become **strings** (`"400"`, not `400`).
+
+With `motion` tokens in the file, up to three more keys appear, each only when a
+token sets that property:
+
+```text
+      "transitionDuration": {
+        "enter": "240ms",
+        "state": "120ms"
+      },
+      "transitionDelay": {
+        "enter": "40ms"
+      },
+      "transitionTimingFunction": {
+        "enter": "cubic-bezier(0.2, 0, 0, 1)"
+      }
+```
 
 **Choose it when** the target project has a `tailwind.config.js`/`.ts`, and for
 the round-trip check in §5 — JSON is the only export shape that a comparator
@@ -201,7 +258,7 @@ can walk mechanically without a CSS parser.
 
 Accepted as a distinct `--format` value. Output is byte-identical to
 `json-tailwind` on the same input; the two were run back to back on
-`fixture-clean.md` and `cmp` reported no difference across all 44 lines.
+`fixture-clean.md` and `cmp` reported no difference across all 46 lines.
 
 **Choose it** never, in a script. Write `json-tailwind` so the version of
 Tailwind being targeted is legible at the call site. `tailwind` is documented
@@ -214,7 +271,7 @@ Studio, and similar pipelines. Colors carry both a normalized sRGB component
 triple and the hex; dimensions carry a split `{value, unit}` object.
 
 ```
-cd /tmp && npx --yes @google/design.md@0.4.0 export \
+cd /tmp && npx --yes @google/design.md@0.5.0 export \
   /ABS/PATH/examples/fixture-clean.md --format dtcg
 ```
 
@@ -269,7 +326,8 @@ Trimmed to one token per group; the omitted tokens repeat the shape exactly.
         "letterSpacing": {
           "value": 0.01,
           "unit": "em"
-        }
+        },
+        "lineHeight": 1.4
       }
     }
   }
@@ -284,13 +342,24 @@ Verified properties:
   `description` emitted `"$description": "LH Unitless"`.
 - Group names are `color`, `spacing`, `rounded`, `typography`. Note `rounded`,
   not the DTCG-conventional `borderRadius`, and singular `color`.
-- `components[]` are floats rounded to 3 decimal places.
+- `components[]` are floats rounded to 3 decimal places. A translucent color adds
+  `"alpha"`, and its `hex` keeps six digits: `#10141880` exports as
+  `"hex": "#101418", "alpha": 0.502`. A consumer that reads only `hex` gets an
+  opaque color.
 - `fontWeight` is a **number** here (`600`), unlike the string in
   `json-tailwind`.
-- A `lineHeight` given with a unit loses the unit: `lineHeight: 24px` exported
-  as `"lineHeight": 24`, a bare number, while `fontSize` next to it kept its
-  `{value, unit}` shape. Do not feed that value to a consumer that assumes
-  `px` — check it.
+- `lineHeight` is always a multiplier, as the DTCG format requires. `1.4` stays
+  `1.4`; `24px` on a `16px` size exports as `1.5`, and `rem` counts as 16 px. 0.4.0
+  wrote that same `24px` as the bare number `24`.
+- A `lineHeight` that cannot be divided is left out, and stderr carries one JSON
+  line while the exit code stays 0. Verified with `24px` on a size of `1em`:
+
+  ```text
+  {"warning":"LINE_HEIGHT_NOT_CONVERTIBLE","path":"typography.odd.lineHeight","message":"lineHeight '24px' cannot be converted to a unitless DTCG multiplier with fontSize '1em'; lineHeight was omitted."}
+  ```
+
+- `letterSpacing` is always present. A token that does not set it exports as
+  `{"value": 0, "unit": "px"}`, which the DESIGN.md never said.
 - Groups whose source map is empty are omitted entirely, unlike
   `json-tailwind`.
 
@@ -302,7 +371,7 @@ framework, or when several frameworks consume the same system.
 Emits a `:root { … }` block with no framework assumptions.
 
 ```
-cd /tmp && npx --yes @google/design.md@0.4.0 export \
+cd /tmp && npx --yes @google/design.md@0.5.0 export \
   /ABS/PATH/examples/fixture-clean.md --format css-vars
 ```
 
@@ -322,7 +391,7 @@ cd /tmp && npx --yes @google/design.md@0.4.0 export \
 
 **`css-vars` carries colors, spacing, and rounded only.** Typography is dropped
 in full — family, size, weight, line height, tracking. The same input that gave
-`css-tailwind` seven typography declarations gives `css-vars` none. A
+`css-tailwind` nine typography declarations gives `css-vars` none. A
 typography-only file exports as an empty block:
 
 ```text
@@ -336,7 +405,7 @@ from the `css-tailwind` output; there is no flag that adds them.
 `--prefix` inserts a segment after the leading `--`, applied to every variable:
 
 ```
-cd /tmp && npx --yes @google/design.md@0.4.0 export \
+cd /tmp && npx --yes @google/design.md@0.5.0 export \
   /ABS/PATH/examples/fixture-clean.md --format css-vars --prefix ds
 ```
 
@@ -380,7 +449,8 @@ Two constraints override the table:
 
 - If the system's value is in its **typography**, do not pick `css-vars`; it
   drops every type token.
-- If any `lineHeight` is unitless, no format carries it. See §4.2.
+- If the file has `motion` tokens and the target is not `json-tailwind`, write them
+  by hand. Nothing warns that they were dropped.
 
 ---
 
@@ -427,19 +497,18 @@ Consequences:
 `spacing` and `colors` use the same `--spacing-` / `--color-` prefix in both
 formats; `rounded` is the only divergence.
 
-### 4.2 A unitless `lineHeight` does not survive export
+### 4.2 A unitless `lineHeight` survives export
 
 `spec-anatomy.md` §5.1 recommends a unitless `lineHeight` (`1.5`), because it
-is a multiplier and is the correct CSS practice. That recommendation has a
-measured cost: **no export format carries it.**
-
-Probe files, identical apart from one line:
+is a multiplier and is the correct CSS practice. Since 0.5.0 every format that
+carries typography carries it. Probe files, identical apart from one line:
 
 ```text
 # lineHeight: 1.5   -> css-tailwind
 @theme {
   --font-body-md: "Inter";
   --text-body-md: 16px;
+  --leading-body-md: 1.5;
 }
 
 # lineHeight: 24px  -> css-tailwind
@@ -450,26 +519,20 @@ Probe files, identical apart from one line:
 }
 ```
 
-The same split appears in `json-tailwind` — `"body-md": ["16px", {}]` for the
-unitless file against `"body-md": ["16px", {"lineHeight": "24px"}]` for the
-dimension file — and in `dtcg`, where the unitless value is absent from
-`$value` entirely.
+`json-tailwind` gives `["16px", {"lineHeight": "1.5"}]` and
+`["16px", {"lineHeight": "24px"}]`. `dtcg` gives `1.5` for both.
 
-This is not a lint error and there is no warning. The value is simply gone.
+0.4.0 dropped the unitless value from all three without a warning, and files were
+written around that. What to do with one of those:
 
-What to do about it:
-
-- Keep the unitless value in the DESIGN.md. It is the correct authored value
-  and the file, not the export, is the design system.
-- Do **not** claim round-trip fidelity for line height. A round-trip comparison
-  (§5) will always report line height as missing from the export side; that
-  delta is expected and is not evidence of a lost token.
-- If a downstream consumer needs the line heights, transcribe them by hand from
-  the DESIGN.md, or switch the affected tokens to a dimension and accept that
-  the multiplier semantics are lost.
+- A `24px` chosen only to reach the export can go back to `1.5`.
+- Line heights copied by hand into a stylesheet next to an export are now in the
+  export too. Delete the copy, or the two will drift apart.
+- A round-trip comparison (§5) that used to ignore missing line heights must stop
+  ignoring them. A missing one is now a real delta.
 
 `fontFeature` and `fontVariation` are dropped by all three token-carrying
-formats too, unitless or not — verified with a probe carrying
+formats — verified with a probe carrying
 `fontFeature: "'ss01' 1, 'tnum' 1"` and `fontVariation: "'wdth' 105"`, neither
 of which appeared in `css-tailwind`, `json-tailwind`, or `dtcg` output.
 
@@ -487,7 +550,7 @@ exactly one meaning:
 
 | Bucket | Meaning |
 | :--- | :--- |
-| In DESIGN.md, absent from the codebase | The DESIGN.md declares something nothing uses — or the export is lossy (§4.2). |
+| In DESIGN.md, absent from the codebase | The DESIGN.md declares something nothing uses. |
 | In the codebase, absent from DESIGN.md | A token the extraction **missed**. Add it, or record in `omitted` why not. |
 | In both, values disagree | The codebase is **inconsistent** with its own system, or units differ. Resolve one way. |
 
@@ -496,7 +559,7 @@ exactly one meaning:
 Step 1. Export.
 
 ```bash
-cd /tmp && npx --yes @google/design.md@0.4.0 export \
+cd /tmp && npx --yes @google/design.md@0.5.0 export \
   /ABS/PATH/DESIGN.md --format json-tailwind > /ABS/PATH/design-theme.json
 ```
 
@@ -566,9 +629,11 @@ one of its own, and states two metrics in `rem`:
   fontFamily.label-lg[0] = 'Inter'
   fontSize.body-md[0] = '16px'
   fontSize.body-md[1].fontWeight = '400'
+  fontSize.body-md[1].lineHeight = '1.5'
   fontSize.label-lg[0] = '14px'
   fontSize.label-lg[1].fontWeight = '600'
   fontSize.label-lg[1].letterSpacing = '0.01em'
+  fontSize.label-lg[1].lineHeight = '1.4'
 # in the codebase, absent from DESIGN.md
   colors.accent = '#b45309'
 # present in both, values disagree
@@ -593,15 +658,15 @@ Reading that output, finding by finding:
   **unit-consistency** finding, not a value conflict: pick one unit and state
   it in the DESIGN.md's Layout section.
 
-No `lineHeight` appears anywhere in that output because the fixture's line
-heights are unitless. Per §4.2, that absence is expected.
+A codebase whose token names are grouped needs no change to the script: it walks
+nested objects, and `colors.dark.surface` is the key on both sides.
 
 ### 5.2 Tailwind v4 — `css-tailwind` against a stylesheet
 
 A v4 project has no config file. Compare the `@theme` declarations as text.
 
 ```bash
-cd /tmp && npx --yes @google/design.md@0.4.0 export /ABS/PATH/DESIGN.md \
+cd /tmp && npx --yes @google/design.md@0.5.0 export /ABS/PATH/DESIGN.md \
   --format css-tailwind \
   | grep -oE '^\s+--[a-z0-9-]+:.*;' | sed 's/^ *//' | sort > /ABS/PATH/design.vars
 
@@ -615,7 +680,7 @@ Real run, same fixture against a v4 stylesheet. The two `---`/`+++` header
 lines carry temp paths and are cut; the hunk is verbatim:
 
 ```text
-@@ -1,16 +1,9 @@
+@@ -1,18 +1,9 @@
 ---color-on-primary: #ffffff;
 +--color-accent: #b45309;
  --color-on-surface: #14181c;
@@ -626,6 +691,8 @@ lines carry temp paths and are cut; the hunk is verbatim:
 ---font-label-lg: "Inter";
 ---font-weight-body-md: 400;
 ---font-weight-label-lg: 600;
+---leading-body-md: 1.5;
+---leading-label-lg: 1.4;
 ---radius-md: 8px;
 +--radius-md: 0.5rem;
  --radius-sm: 4px;
@@ -662,7 +729,7 @@ the implementation. **It is settled.** This section is the answer; treat it as
 documented behaviour, not as a hypothesis.
 
 ```
-cd /tmp && npx --yes @google/design.md@0.4.0 diff <BEFORE> <AFTER> [--format markdown]
+cd /tmp && npx --yes @google/design.md@0.5.0 diff <BEFORE> <AFTER> [--format markdown]
 ```
 
 `diff` does **two** independent things in one pass:
@@ -672,8 +739,13 @@ cd /tmp && npx --yes @google/design.md@0.4.0 diff <BEFORE> <AFTER> [--format mar
 2. **Findings regression check.** It lints both files and compares the
    summaries. This half decides the exit code.
 
-It is not a text diff. It never reads the markdown body, so a rewritten
-Overview section produces an empty `diff`.
+It is not a text diff. It never reads the prose, so a rewritten Overview section
+produces an empty `diff`.
+
+**It does not see `motion` either.** Verified: two files that differ only in
+`duration: 240ms` against `300ms` give empty buckets everywhere,
+`"regression": false` and exit 0. Compare the `motion` map by eye, or with a text
+diff.
 
 ### 6.1 Output shape
 
@@ -686,7 +758,8 @@ Overview section produces an empty `diff`.
   "regression": <bool> }
 ```
 
-All five token categories are always present, with `[]` for the empty buckets.
+These five categories are always present, with `[]` for the empty buckets; a
+grouped token is listed under its dotted name, `dark.surface`.
 `delta` carries `errors` and `warnings` only — there is no `infos` delta.
 
 ### 6.2 How `added` / `removed` / `modified` are computed
@@ -907,8 +980,8 @@ Working sequence for a revision:
 ```bash
 cp /ABS/PATH/DESIGN.md /ABS/PATH/DESIGN.prev.md   # or: git show HEAD:DESIGN.md > …
 # …edit DESIGN.md…
-cd /tmp && npx --yes @google/design.md@0.4.0 lint /ABS/PATH/DESIGN.md
-cd /tmp && npx --yes @google/design.md@0.4.0 diff /ABS/PATH/DESIGN.prev.md /ABS/PATH/DESIGN.md
+cd /tmp && npx --yes @google/design.md@0.5.0 lint /ABS/PATH/DESIGN.md
+cd /tmp && npx --yes @google/design.md@0.5.0 diff /ABS/PATH/DESIGN.prev.md /ABS/PATH/DESIGN.md
 ```
 
 Run `lint` as well as `diff`. `diff` reports only the *count* of findings, never
@@ -927,7 +1000,7 @@ BASE_REF="${1:-origin/main}"
 HEAD_FILE="$(git rev-parse --show-toplevel)/DESIGN.md"
 git show "$BASE_REF:DESIGN.md" > /tmp/DESIGN.base.md
 cd /tmp
-npx --yes @google/design.md@0.4.0 diff /tmp/DESIGN.base.md "$HEAD_FILE"
+npx --yes @google/design.md@0.5.0 diff /tmp/DESIGN.base.md "$HEAD_FILE"
 ```
 
 Both paths are absolute and the `cd /tmp` stands on its own line, so the
@@ -937,7 +1010,8 @@ The gate's honest scope, stated so nobody assumes more:
 
 - It fails **only** on a rise in errors or warnings. A branch that deletes half
   the palette, renames every token, and introduces no finding passes.
-- It cannot fail on prose. Gutting the Do's and Don'ts section is invisible.
+- It cannot fail on prose. Gutting the Do's and Don'ts section is invisible, and so
+  is any change to `motion` (§6).
 - It compares against whatever `BEFORE` you hand it. Against a stale base, a
   regression introduced two commits ago is already in `before` and no longer
   counts as new.
@@ -949,7 +1023,7 @@ The gate's honest scope, stated so nobody assumes more:
 
 ## 7. Corrections to the upstream help text
 
-Two claims in `--help` do not match 0.4.0's behaviour. Both were verified on
+Two claims in `--help` do not match 0.5.0's behaviour. Both were verified on
 this host. Both are the kind of mismatch that produces a script which appears to
 work.
 
@@ -968,7 +1042,7 @@ everything else, `text` included, falls through to JSON. Verified on
 `fixture-clean.md`:
 
 ```
-npx --yes @google/design.md@0.4.0 lint /ABS/PATH/fixture-clean.md --format text
+npx --yes @google/design.md@0.5.0 lint /ABS/PATH/fixture-clean.md --format text
 ```
 
 ```text
@@ -997,7 +1071,7 @@ The alternative that **is** implemented is undocumented. `--format markdown`,
 or its alias `--format md`:
 
 ```
-npx --yes @google/design.md@0.4.0 lint /ABS/PATH/after.md --format markdown
+npx --yes @google/design.md@0.5.0 lint /ABS/PATH/after.md --format markdown
 ```
 
 ```text
@@ -1026,17 +1100,17 @@ as no findings at all. Rules:
 ### 7.2 The `-` stdin argument does not work
 
 `lint --help` and `export --help` both document the FILE argument as
-`Path to DESIGN.md (use "-" for stdin)`. In 0.4.0 the argument parser does not
+`Path to DESIGN.md (use "-" for stdin)`. In 0.5.0 the argument parser does not
 accept a bare `-`. Every form below was fed a valid file on stdin, printed the
 command's help text on stdout, and exited 1. The first three report
 `ERROR  Missing required positional argument: FILE`; the fourth reports
 `ERROR  Missing required argument: --format`. No form reads stdin:
 
 ```bash
-cat DESIGN.md | npx --yes @google/design.md@0.4.0 lint -
-cat DESIGN.md | npx --yes @google/design.md@0.4.0 export - --format css-vars
-cat DESIGN.md | npx --yes @google/design.md@0.4.0 export --format css-vars -
-cat DESIGN.md | npx --yes @google/design.md@0.4.0 export -- - --format css-vars
+cat DESIGN.md | npx --yes @google/design.md@0.5.0 lint -
+cat DESIGN.md | npx --yes @google/design.md@0.5.0 export - --format css-vars
+cat DESIGN.md | npx --yes @google/design.md@0.5.0 export --format css-vars -
+cat DESIGN.md | npx --yes @google/design.md@0.5.0 export -- - --format css-vars
 ```
 
 **Always pass an absolute path.** To lint or export generated content, write it
@@ -1048,10 +1122,10 @@ enough — and pass that path.
 ## 8. Version pinning
 
 The postanovka's second open question (OQ-2) asked whether to invoke a pinned
-version or a floating one. **Decision: always pin `@google/design.md@0.4.0`.**
+version or a floating one. **Decision: always pin `@google/design.md@0.5.0`.**
 
 ```
-cd /tmp && npx --yes @google/design.md@0.4.0 <cmd> <ABSOLUTE-PATH>
+cd /tmp && npx --yes @google/design.md@0.5.0 <cmd> <ABSOLUTE-PATH>
 ```
 
 Never `@google/design.md` bare and never `@latest`. The reasons are specific:
@@ -1085,7 +1159,7 @@ A version bump is a change to this skill, not a maintenance detail. Procedure:
    done
    ```
 
-2. Compare the summaries against the same loop run at `0.4.0`. Capture both to
+2. Compare the summaries against the same loop run at the old pin. Capture both to
    files and `diff` them; do not compare by eye.
 3. Any summary that changed is a finding. Either the template needs editing or
    a `references/` claim needs rewriting. `assets/template-*.md` must still
@@ -1094,9 +1168,13 @@ A version bump is a change to this skill, not a maintenance detail. Procedure:
 4. Re-run every verbatim output block quoted in `references/` and replace any
    that moved. A quoted output that no longer reproduces is worse than no
    quote.
-5. Re-run the five `export` formats and diff the output against the 0.4.0
+5. Re-run the five `export` formats and diff the output against the old pin's
    output. A changed variable prefix (§4.1) or a newly carried property (§4.2)
-   invalidates the coverage matrix in §1.2.
+   invalidates the coverage matrix in §1.2. A changed *shape* can break
+   `scripts/check-contrast`, which reads `json-tailwind`: with only the pin moved
+   to 0.5.0 it skipped every grouped colour and passed a 1.68:1 dark theme. Run it
+   on a file that uses each new feature, not only on the corpus, which by
+   definition uses none of them.
 6. Update the pin in **every** site listed in §8.2, in the same commit. A split
    pin means two commands in one session run two versions.
 
@@ -1105,7 +1183,7 @@ A version bump is a change to this skill, not a maintenance detail. Procedure:
 Two sites are **executable** — they decide which version actually runs. The
 rest are documentary: prose, quoted invocations, and measured output that
 becomes a false statement the moment the executable sites move without them.
-The pin occurs in **thirteen** tracked files. The table below is the audited
+The pin occurs in **fourteen** tracked files of the skill. The table below is the audited
 list; regenerate it at any time, substituting the pin currently in force for
 `<PIN>`, and reconcile any file the grep finds that the table does not name:
 
@@ -1115,17 +1193,23 @@ grep -rl '<PIN>' /ABS/PATH/skills/design-md --exclude-dir=.venv
 
 | File | Kind | What is written there |
 | :--- | :--- | :--- |
-| `scripts/lint` | **executable** | `DEFAULT_VERSION = "0.4.0"`, joined to `PACKAGE` in the `npx` argv. Overridable per call with `--version PIN`, so a stale constant here is maskable at the command line and easy to miss. |
-| `scripts/check-contrast` | **executable** | `PKG = "@google/design.md@0.4.0"`, used directly in the `npx` argv, plus the same string in `run_export`'s docstring and in `--version`'s output. There is **no** override flag: editing the constant is the only way to move this wrapper. |
+| `scripts/lint` | **executable** | `DEFAULT_VERSION = "0.5.0"`, joined to `PACKAGE` in the `npx` argv. Overridable per call with `--version PIN`, so a stale constant here is maskable at the command line and easy to miss. |
+| `scripts/check-contrast` | **executable** | `PKG = "@google/design.md@0.5.0"`, used directly in the `npx` argv, plus the same string in `run_export`'s docstring and in `--version`'s output. There is **no** override flag: editing the constant is the only way to move this wrapper. |
 | `scripts/install.sh` | prose | the header comment and the two Node-version hints |
-| `scripts/README.md` | prose | thirteen occurrences: the provenance line, both wrappers' `--version` rows, quoted command and error output, the offline notes, and §5 |
+| `scripts/README.md` | prose | the provenance line, both wrappers' `--version` rows, quoted command and error output, the offline notes, and §5 |
 | `SKILL.md` | prose | the dependency sentence, the invocation line, the network note, and the dependency table |
 | `references/export-formats.md` | prose | this file: the provenance line, every quoted `npx` invocation, §8's decision, and this section |
 | `references/linter-rules.md` | prose | the opening line, the invocation lines, the rule-table and appendix captions, `--version`'s documented default, and the wrapper's quoted stderr notice |
 | `references/spec-anatomy.md` | prose | the opening line and one invocation |
 | `references/anti-slop.md`, `references/extraction.md` | prose | quoted invocations only |
-| `assets/template-editorial.md` | prose | the "measured against" note under its lint result |
+| `scripts/tests/test_e2e.sh` | prose | the header comment and the heading of section 2a |
+| `assets/template-editorial.md` | prose | the version its export note was verified with |
 | `examples/fixture-clean.md`, `examples/fixture-broken.md` | prose | the version each asserted `summary` was measured with |
+
+Three files stand outside the skill directory, so the grep above misses them:
+`THIRD_PARTY_NOTICES.md` and `README.md` at the repository root, and
+`.github/workflows/design-md.yml`, in a comment and in the npx cache key. A stale cache key is not an error, only a cold
+download on every run.
 
 `scripts/README.md` §5 covers the same ground from the scripts side: it lists
 the pin sites inside `scripts/` and carries the per-file `summary` baseline
@@ -1141,8 +1225,9 @@ grep -rn '<OLD PIN>' /ABS/PATH/skills/design-md --exclude-dir=.venv
 ```
 
 A surviving hit is either a site you missed or a passage that deliberately
-records history. No passage records history today, so treat every hit as a
-miss until proven otherwise.
+compares two versions. Since the bump to 0.5.0 such passages exist: each one names
+`0.4.0` as plain text, says what changed, and never carries the package name. So
+search for the pin itself, `@google/design.md@<OLD PIN>`; that must print nothing.
 
 ### 8.3 Licensing
 
@@ -1167,10 +1252,14 @@ skill performs.
 | `-` for stdin | Not accepted by the parser. Exit 1. Pass an absolute path. |
 | Radii in `css-vars` | `--rounded-*`, not `css-tailwind`'s `--radius-*`. |
 | Typography in `css-vars` | Absent in full. A type-only file exports an empty `:root` block. |
-| Unitless `lineHeight` | Dropped by all three token-carrying formats. |
+| Unitless `lineHeight` | Carried since 0.5.0 (§4.2). Only a hand-made copy of it is a problem now. |
+| `motion` in `css-tailwind`, `dtcg`, `css-vars` | Dropped, with no message. Only `json-tailwind` carries it. |
+| `motion` in `diff` | Not compared. A changed duration is an empty diff and exit 0. |
+| A token name with a space or other non-CSS character | Exit 1 and `INVALID_TOKEN_NAME` in the two CSS formats; `lint` does not report it. |
+| A translucent color in `dtcg` | `hex` has six digits; the transparency is in `alpha`. |
 | `fontFeature` / `fontVariation` | Dropped by all three token-carrying formats. |
 | `fontWeight` type | String `"400"` in `json-tailwind`, number `400` in `dtcg`. |
-| `lineHeight` in `dtcg` | Unit stripped: `24px` exports as `24`. |
+| `lineHeight` in `dtcg` | Always a multiplier: `24px` on `16px` exports as `1.5`; not divisible — omitted, with a JSON line on stderr and exit 0. |
 | `components` in any export | Never exported. Read the DESIGN.md. |
 | `--prefix` outside `css-vars` | Accepted, exits 0, changes nothing. |
 | `diff` exit 0 | Means "no new findings", **not** "no changes". Read `tokens` for changes. |

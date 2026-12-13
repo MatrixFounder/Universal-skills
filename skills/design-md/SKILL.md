@@ -2,7 +2,7 @@
 name: design-md
 description: "Use when authoring, auditing, or exporting a DESIGN.md design system — design tokens, tailwind config, deslopify a generic look, дизайн-система, фирменные цвета, единый стиль, извлеки палитру по скриншоту, derive one from a brief, or extract one from a codebase or its CSS."
 tier: 2
-version: 1.0
+version: 1.1
 ---
 
 # DESIGN.md Design Systems
@@ -13,13 +13,13 @@ DESIGN.md records a design system as machine-readable YAML tokens plus a prose
 rationale, so an implementing agent stops using its own defaults. Three gaps
 stand between an agent and a usable file:
 
-1. **Syntactic** — schema, references, the eight body sections. Closed by `references/spec-anatomy.md`.
+1. **Syntactic** — schema, references, the ten body sections. Closed by `references/spec-anatomy.md`.
 2. **Procedural** — verifiable output handed back unverified. Closed by `scripts/lint` and Route 4.
 3. **Substantive** — a *valid* file is not a *useful* one. Closed by `references/anti-slop.md`, and by nothing else.
 
 The third bites hardest because nothing reports it: a file of framework defaults,
 `system-ui`, one radius and four truisms lints at zero errors. Toolchain:
-`@google/design.md@0.4.0` (Apache-2.0, Google LLC), run via `npx`.
+`@google/design.md@0.5.0` (Apache-2.0, Google LLC), run via `npx`.
 
 ## When to Use This Skill
 
@@ -41,7 +41,8 @@ seed colour. This skill produces the specification, not the interface.
 **STOP and READ if you are thinking:**
 
 - "The linter found no errors, so the file is finished." → **WRONG**. Only an
-  unresolvable reference and an unparseable token value move the exit code.
+  unresolvable reference, a file reference that leaves the directory and a token
+  value the format rejects move the exit code.
   `examples/fixture-clean.md` lints `0 errors, 0 warnings, 1 info`, yet
   `scripts/check-contrast` exits 1 on it: `outline` measures 1.72:1 on `surface`,
   under the 3.0:1 non-text floor. Exit 0 is the entry requirement, not a verdict.
@@ -66,6 +67,7 @@ seed colour. This skill produces the specification, not the interface.
 | "I will read the hex values off the screenshot myself." | Compression, antialiasing, gradients and the colour profile each move the value. A hex written from perception is a fabrication shaped like a measurement. `scripts/extract-palette` measures; you assign roles. |
 | "`#3b82f6` is a safe accent to start from." | That is Tailwind blue-500. It measures 3.68:1 on white, below AA. Six of the nine most-copied framework accents fail 4.5:1 on white, and readers recognise them on sight. |
 | "`token-summary` is noise; I skip the info lines." | It is the only trace of a silently dropped token: a `spacing` value written `16` with no unit vanishes and raises no finding at all. Read the counts back against what you wrote. |
+| "The file was clean before, so it is still clean." | Design.md 0.5.0 rejects a bare number in `typography`: `letterSpacing: 0` is an error and exit 1, where 0.4.0 dropped it in silence. Re-lint a file written earlier before you rely on it. |
 | "I will add `elevation` to the component." | The sub-token set is closed at eight names. An invented key is a `broken-ref` warning and every exporter drops it. Depth belongs in `## Elevation & Depth` prose. |
 | "One lint pass is enough." | `section-order` reports at most one inversion per run, and `orphaned-tokens` stays silent until the first component exists. Re-lint after every fix round. |
 | "The template in `assets/` is close enough to ship." | `template-skeleton.md` lints clean carrying a conspicuous magenta accent and fifteen `PROVISIONAL` markers; a clean lint on an unedited copy proves only that the structure survived. |
@@ -91,7 +93,7 @@ report to stdout and modifies no file. Pass absolute paths.
 | `extract-palette` | `scripts/extract-palette IMAGE` · `--colors N` `--ignore-edges PCT` `--region X,Y,W,H` `--min-share PCT` `--merge-distance D` `--json` | dominant colours as `HEX`, `SHARE`, `BUCKETS`, `HUE`, `L*`, `C*` and a heuristic `HINT` |
 
 `--strict` fails `lint` on warnings, which is what makes a gate meaningful, and
-`--list-rules` prints all fourteen rule rows offline. **Exit codes differ per script:**
+`--list-rules` prints all seventeen rows offline. **Exit codes differ per script:**
 
 | Code | `lint` | `check-contrast` | `extract-palette` |
 | :--- | :--- | :--- | :--- |
@@ -106,7 +108,7 @@ run", never "the file is fine": report no verdict from such a run. The raw form,
 for `diff`, `spec` and anything the wrappers omit:
 
 ```text
-cd /tmp && npx --yes @google/design.md@0.4.0 lint|diff|export|spec <ABSOLUTE-PATH>
+cd /tmp && npx --yes @google/design.md@0.5.0 lint|diff|export|spec <ABSOLUTE-PATH>
 ```
 
 `cd /tmp` is load-bearing: a workspace declaring the same bin name shadows it.
@@ -122,7 +124,7 @@ cd /tmp && npx --yes @google/design.md@0.4.0 lint|diff|export|spec <ABSOLUTE-PAT
   `references/` are read-only, every template and fixture lint-verified as it
   stands. Copy a template out and edit the copy.
 - **Network**: `lint` and `check-contrast` shell out to
-  `npx --yes @google/design.md@0.4.0`, which reaches `registry.npmjs.org` on the first call
+  `npx --yes @google/design.md@0.5.0`, which reaches `registry.npmjs.org` on the first call
   — roughly 30 seconds, then the npx cache, and the skill's only network access. `lint`
   announces that wait on stderr; `check-contrast` prints nothing until its report, so a
   cold run of it looks hung. Offline with a cold cache both exit 3, never a clean verdict.
@@ -139,20 +141,20 @@ cd /tmp && npx --yes @google/design.md@0.4.0 lint|diff|export|spec <ABSOLUTE-PAT
 - `examples/fixture-clean.md` → exit 0, `{"errors": 0, "warnings": 0, "infos": 1}`; `examples/fixture-broken.md` → exit 1, `{"errors": 1, "warnings": 6, "infos": 1}`.
 - `scripts/check-contrast --self-test` reproduces all five WCAG known answers, exit 0; the same script exits 1 on `examples/fixture-clean.md` at `outline on surface` 1.72:1 — proof that a clean lint is not a clean file.
 - `scripts/extract-palette` on the 200x100 three-band PNG `scripts/install.sh` builds: `3 of 3 clusters … covering 100.0% of counted pixels`, exit 0. Detail: `references/linter-rules.md` §20–§22; `scripts/README.md` §3 and §8.
-- `bash scripts/tests/test_e2e.sh` re-checks every claim above, 36 assertions, each anchored to a defect this skill has shipped once. It includes `scripts/tests/check-fabrication`, which fails a file asserting values its source cannot support — an unsourced hex, or `typography` declared over a capture whose text is redacted. `scripts/tests/trigger-eval.sh` asks the separate question of whether the description routes at all; it is manual and billed, never CI. Detail: `scripts/README.md` §8.
+- `bash scripts/tests/test_e2e.sh` re-checks every claim above, 52 assertions, each anchored to a defect this skill has shipped once or to a 0.5.0 behaviour it relies on. It includes `scripts/tests/check-fabrication`, which fails a file asserting values its source cannot support — an unsourced hex, or `typography` declared over a capture whose text is redacted. `scripts/tests/trigger-eval.sh` asks the separate question of whether the description routes at all; it is manual and billed, never CI. Detail: `scripts/README.md` §8.
 
 ## The Linter Checks Form, Never Quality
 
 Never let a clean run stand in for a review. **What it checks**: eleven rule
-descriptors emitting fourteen `(rule, severity)` rows — an unresolvable reference,
-an unrecognized component sub-token, a missing `primary`, intra-component contrast
-at AA 4.5:1, orphaned colour names, empty `spacing`/`rounded`/`typography`, H2
+descriptors — an unresolvable reference, an `@file` reference that is missing or
+leaves the directory, an unrecognized component sub-token, a missing `primary`,
+intra-component contrast at AA 4.5:1, orphaned colour names, empty `spacing`/`rounded`/`typography`, H2
 order, misspelled and token-shaped keys, the three `omitted` outcomes.
 
 **What no rule checks**: whether the type sizes form a modular scale, the
 neutrals share a hue, every element uses one radius, `fontFamily` is `system-ui`,
 the values were copied from Tailwind or Bootstrap, the accent carries more than
-one role, `Do's and Don'ts` names *this* product, or all eight body sections are
+one role, `Do's and Don'ts` names *this* product, or all ten body sections are
 present. Zero findings on a file with every one of those defects is the normal
 case. Two gates close the opening, both part of the procedure. **Quality** —
 `references/anti-slop.md`: sixteen prohibitions, each with a detection command
@@ -161,7 +163,8 @@ file lints at zero errors and fails twelve of them. **Accessibility** —
 `scripts/check-contrast`: upstream's `contrast-ratio` rule inspects only
 components declaring both `backgroundColor` and `textColor`, only at AA 4.5:1,
 never the palette, while this script walks every intended text-on-surface pair at
-AAA and the 3.0:1 non-text threshold too.
+AAA and the 3.0:1 non-text threshold too, one theme at a time where the colours
+are grouped under `light` and `dark`.
 
 ## `omitted` Exists So an Unknown Never Becomes a Fabrication
 
@@ -177,8 +180,8 @@ omitted:
   - spacing
 ```
 
-The valid names are exactly five — `colors`, `typography`, `spacing`, `rounded`,
-`components` — and they name token maps, not body sections. `elevation`,
+The valid names are exactly six — `colors`, `typography`, `spacing`, `rounded`,
+`components`, `motion` — and they name token maps, not body sections. `elevation`,
 `layout`, `states`, `dark-theme` raise `unknown-omission` and belong in body
 prose; naming a populated section raises `redundant-omission`.
 
@@ -210,7 +213,7 @@ prose; naming a populated section raises `redundant-omission`.
 4. Count what the image supports (surface levels, radius steps, type sizes), not absolute pixels — a retina capture scales all of them by an unknown ratio.
 5. Do not name a font. Where a letterform is legible, offer two or three candidates, write one as a labelled placeholder, and ask. With no legible letterform — small text, heavy compression, a logo-only capture — offer no candidates and declare `typography` in `omitted` with that reason (`references/linter-rules.md` §12): a placeholder with no letterform behind it reads as a measured fact forever after.
 6. Write only the components actually visible: two visible controls means two components, not a plausible library of eight. Give every component that renders a label a `textColor`: with a `backgroundColor` alone no contrast rule fires anywhere and `check-contrast` names it under `UNCHECKED FILLS`, a silence that reads exactly like a pass. `--pair FG,BG` measures a declared pair the matrix never prints, such as `tertiary` on `surface`.
-7. Everything absent goes to `omitted` with a reason, or — where no section name fits (states, dark theme, motion, breakpoints) — to prose.
+7. Everything absent goes to `omitted` with a reason — `motion` always does, since a still image shows no duration — or, where no section name fits (states, dark theme, breakpoints), to prose.
 8. Run Route 4, then hand back a **hypothesis** with `MEASURED`, `INFERRED`,
    `NEEDS CONFIRMATION` and `OMITTED` separated. Hand-back template and
    reliability table: `references/extraction.md` §2 (B.5); a worked output of
@@ -238,10 +241,10 @@ unlinted draft back is the failure this skill exists to prevent.
    since warnings carry the substantive complaints. `references/linter-rules.md`
    §1 resolves any finding in one table.
 2. Fix **every** finding, not only the errors, and re-run after each fix round.
-   `scripts/lint --list-rules` prints all fourteen rows with a remedy, offline.
+   `scripts/lint --list-rules` prints every row with a remedy, offline.
 3. Read the `token-summary` counts back against what you wrote: a bad reference
-   in `colors`/`spacing`/`rounded`, or a unitless number, drops the token in
-   silence, and that count is the only trace of it.
+   in `colors`/`spacing`/`rounded`, or a unitless number in `spacing`/`rounded`,
+   drops the token in silence, and that count is the only trace of it.
 4. Quote the final `summary` triple verbatim in the hand-back.
 
 ## Template Selection
@@ -261,7 +264,7 @@ Moda with `latin` and `latin-ext` subsets only, so Russian text in those familie
 falls back silently to a system serif. Families verified to carry Cyrillic: Golos
 Text, Onest, Inter, IBM Plex Sans, JetBrains Mono, Manrope. Where R0 and R2 both
 apply, base on `template-cyrillic.md` and import only the *relationships* from
-`template-editorial.md`. Every template lints at 0 errors, holds the eight body
+`template-editorial.md`. Every template lints at 0 errors, holds the ten body
 sections in canonical order, and names colours in MD3 families.
 
 ## Traps to Know Before Writing a Line
@@ -269,18 +272,25 @@ sections in canonical order, and names colours in MD3 families.
 Quote every hex — unquoted, `#RRGGBB` is a YAML comment and the value becomes an
 **error** reading `'null' is not a valid color.` Quote every `{reference}` —
 unquoted, `{` opens a flow mapping and no rule fires at all. Write units: a bare
-`16` in a Dimension slot drops the token with no finding. Only `##` headings reach
-`section-order`, `Do's and Don'ts` MUST use the ASCII apostrophe, and a fenced
-`yaml` block anywhere in a DESIGN.md body is merged into the token set — a
-top-level key colliding with the frontmatter then halts every rule at exit 0.
-Tables: `references/spec-anatomy.md` §11, `references/export-formats.md` §9.
+`16` in `spacing` or `rounded` drops the token with no finding, and in `typography`
+it is an error, `letterSpacing: 0` included; only `lineHeight` and `fontWeight`
+take a plain number. Only `##` headings reach `section-order`, and `Do's and Don'ts` MUST use
+the ASCII apostrophe.
+
+A `yaml` code block in the body is a token source, equal to the frontmatter: a
+top-level key defined in both then halts every rule at exit 0, so never paste an
+example there. Colours may be grouped (`dark: {surface: …}`, referenced as
+`{colors.dark.surface}`), but a grouped name loses its MD3 exemption and
+`orphaned-tokens` warns until a component references it. Inline code holding only
+`@components/card.html` is a file reference that the linter resolves from the
+DESIGN.md directory. Tables: `references/spec-anatomy.md` §11, `references/export-formats.md` §9.
 
 ## References Map
 
 | File | Load it when |
 | :--- | :--- |
-| `references/spec-anatomy.md` | Writing or repairing frontmatter: the nine keys, value types, references, the closed eight component sub-tokens, `omitted`, the eight body sections, a verified-traps table. |
-| `references/linter-rules.md` | A finding needs resolving: fourteen rule rows with verbatim messages and remedies, the exit-code contract, the rule-less parser and model findings, both fixtures quoted in full. |
+| `references/spec-anatomy.md` | Writing or repairing frontmatter: the ten keys, value types, token groups, token and file references, the closed eight component sub-tokens, `omitted`, the ten body sections, a verified-traps table. |
+| `references/linter-rules.md` | A finding needs resolving: every rule row with verbatim messages and remedies, the exit-code contract, the rule-less parser and model findings, both fixtures quoted in full. |
 | `references/extraction.md` | Executing Route 1, 2 or 3: full procedures, the screenshot reliability table, the hand-back template, the codebase harvest commands. |
 | `references/anti-slop.md` | Before handing any file back: sixteen prohibitions, each with a detection command and a pass condition, plus the self-audit checklist. |
 | `references/export-formats.md` | Exporting or comparing revisions: the five `export` formats and their coverage matrix, round-trip recipes, `diff` semantics, corrections to the upstream help text. |
@@ -290,9 +300,9 @@ Tables: `references/spec-anatomy.md` §11, `references/export-formats.md` §9.
 
 ## Quality Checklist
 
-- [ ] `scripts/lint --strict FILE` exits 0 — or every remaining finding is a `contrast-ratio` shortfall between two colours measured from the source, each named with its ratio and justified; no other rule is exempt, and no measured value is edited to clear a finding. The `summary` triple is quoted in the hand-back rather than summarised as "clean".
+- [ ] `scripts/lint --strict FILE` exits 0 — or every remaining finding is a `contrast-ratio` shortfall between two colours measured from the source, each named with its ratio and justified, or an `orphaned-tokens` warning on a grouped theme token that no component can carry, such as `dark.outline`; no other rule is exempt, and no measured value is edited to clear a finding. The `summary` triple is quoted in the hand-back rather than summarised as "clean".
 - [ ] `scripts/check-contrast FILE` exits 0, or every failing pair is named and justified, and the `token-summary` counts equal the keys actually written in each map.
-- [ ] All eight body sections are present in canonical order at `##` level, with the ASCII apostrophe in `Do's and Don'ts` (a house rule; no linter rule enforces it).
+- [ ] All ten body sections are present in canonical order at `##` level, with the ASCII apostrophe in `Do's and Don'ts` (a house rule; no linter rule enforces it). A section the source did not settle says so in one sentence.
 - [ ] Colour tokens use MD3 family names, `primary` exists, and every non-baseline name is referenced by a component.
 - [ ] Every section the source did not settle is in `omitted` with a `reason`, no populated section appears there, and nothing anywhere is invented.
 - [ ] The `references/anti-slop.md` self-audit passes, or each miss is explained: no copied framework hexes, no `system-ui` first family, more than one radius referenced.
@@ -305,7 +315,7 @@ Tables: `references/spec-anatomy.md` §11, `references/export-formats.md` §9.
 | :--- | :--- | :--- |
 | Python 3 (stdlib only) | all three scripts | present on the host |
 | Node.js 18+ | `npx`, used by `lint` and `check-contrast` | https://nodejs.org/ |
-| `@google/design.md@0.4.0` | the linter, `export`, `diff`, `spec` | fetched by `npx --yes` on first use, then cached; **never vendored** |
+| `@google/design.md@0.5.0` | the linter, `export`, `diff`, `spec` | fetched by `npx --yes` on first use, then cached; **never vendored** |
 | Pillow (optional) | `extract-palette` on JPEG, WebP, HEIF, interlaced PNG | `bash skills/design-md/scripts/install.sh` → `scripts/.venv/` |
 
 `extract-palette` reads non-interlaced PNG at bit depth 8/16 with its own stdlib

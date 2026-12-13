@@ -188,7 +188,7 @@ def install_human_channel(*streams):
 
 
 PACKAGE = "@google/design.md"
-DEFAULT_VERSION = "0.4.0"
+DEFAULT_VERSION = "0.5.0"
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -196,6 +196,24 @@ EXIT_INPUT = 2
 EXIT_CLI = 3
 
 SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
+
+# `broken-ref` also covers `@path.ext#fragment` references in the prose. Those
+# findings share the id and two of the severities with token references, so the
+# message is the only thing that tells them apart.
+EXTERNAL_REF_PREFIX = "External reference "
+EXTERNAL_REF_REMEDIES = {
+    "error":
+        "Point the `@path` at a file inside the directory that holds DESIGN.md, "
+        "written relative to that directory; a leading / or a .. that leaves it is "
+        "rejected.",
+    "warning":
+        "Correct the file name or the #anchor, or create the file. If the code span "
+        "is not meant as a file reference, reword it: any `@name.ext` alone in "
+        "backticks is read as one.",
+    "info":
+        "Informational. Anchors are checked in Markdown and HTML files only; confirm "
+        "this one by hand.",
+}
 
 # Remedies keyed by rule id, and by (rule id, severity) where one rule id is
 # emitted for two different defects. Lookup tries the pair first.
@@ -208,14 +226,16 @@ REMEDIES = {
         "rounded, padding, size, height, width — or drop it; there is no sub-token "
         "for elevation or shadow.",
     "missing-primary":
-        "Add a `primary` key under `colors`, or rename the accent token to `primary`.",
+        "Add a `primary` key under `colors`, or rename the accent token to `primary`; "
+        "a grouped `light.primary` counts too.",
     "contrast-ratio":
         "Change one of the two colors until the pair reaches 4.5:1 (aim for 7:1 on "
         "body text); the message quotes the measured ratio.",
     "orphaned-tokens":
         "Reference the token from a component, or rename it into the MD3 family "
         "vocabulary (primary/secondary/tertiary/error/surface/background/outline "
-        "and their on-, -container, -fixed, -variant forms).",
+        "and their on-, -container, -fixed, -variant forms). A grouped token such as "
+        "`dark.surface` gets no family exemption: only a reference clears it.",
     "token-summary":
         "Informational. No action; read the counts back and confirm they match what "
         "you meant to define.",
@@ -227,14 +247,16 @@ REMEDIES = {
         "is half a system.",
     "section-order":
         "Reorder the body H2s to Overview, Colors, Typography, Layout, "
-        "Elevation & Depth, Shapes, Components, Do's and Don'ts — only the first "
+        "Elevation & Depth, Shapes, Motion & Micro-interaction, "
+        "Voice & Content Strategy, Components, Do's and Don'ts — only the first "
         "offending pair is reported, so rerun after fixing.",
     "unknown-key":
         "Rename the key to the one the message suggests; the schema keys are version, "
-        "name, description, omitted, colors, typography, rounded, spacing, components.",
+        "name, description, omitted, colors, typography, rounded, spacing, motion, "
+        "components.",
     "token-like-ignored":
         "Move those values under a recognized section (colors, typography, spacing, "
-        "rounded, components); export commands ignore the key as written.",
+        "rounded, motion, components); export commands ignore the key as written.",
     "declared-omission":
         "Informational. This confirms the section is deliberately unset — this is the "
         "intended use of `omitted`.",
@@ -242,15 +264,35 @@ REMEDIES = {
         "Remove the section from `omitted`, or delete the tokens it still defines; the "
         "file currently claims both.",
     "unknown-omission":
-        "Use one of the five valid section names under `omitted`: colors, typography, "
-        "spacing, rounded, components.",
+        "Use one of the six valid section names under `omitted`: colors, typography, "
+        "spacing, rounded, components, motion.",
 }
 
-# Findings the parser emits before any rule runs carry no `rule` key at all.
+# Findings with no `rule` key come from two places. The parser emits one, with no
+# `path`, and then no rule runs. The token model emits one per bad value, always
+# with a `path`, and the rules still run.
 NO_RULE_REMEDIES = (
     ("No YAML content found",
      "Add a YAML frontmatter block delimited by --- with at least `name:`; without it "
      "the file defines no tokens and no rule can run."),
+    ("Section '",
+     "Define each top-level key in one place only, the frontmatter or one `yaml` code "
+     "block. Until then no rule runs, so the 0 errors in this report mean nothing."),
+)
+NO_RULE_VALUE_REMEDIES = (
+    ("Include a unit (px, rem, or em).",
+     "Add a unit to the bare number, `0px` or `0em` for zero. Upstream 0.4.0 dropped "
+     "this value without a finding, so a file that passed there can fail here."),
+    ("flattens to",
+     "Rename one of the two tokens: `a-b` and a group `a` holding `b` give the same "
+     "CSS variable name."),
+    ("is not a recognized",
+     "Rename the property to one the message lists, or delete it; it reaches no "
+     "export."),
+)
+NO_RULE_VALUE_FALLBACK = (
+    "Correct the value at that path to the form the message names; as written, the "
+    "token or the property is not usable."
 )
 NO_RULE_FALLBACK = (
     "The YAML frontmatter failed to parse — fix the syntax at the line and column "
@@ -273,6 +315,7 @@ RULE_LISTING = [
     ("redundant-omission", "warning"),
     ("unknown-omission", "warning"),
 ]
+EXTERNAL_REF_LISTING = ("error", "warning", "info")
 
 USAGE_EPILOG = """\
 exit codes
@@ -294,6 +337,8 @@ notes
   With several files the bound applies per file, not to the run as a whole.
   A file with no frontmatter is not an error: the CLI reports one warning saying no
   YAML was found, and exits 0. Under --strict that warning fails the run.
+  A top-level key defined twice, in the frontmatter and in a body yaml block, is also
+  one warning and exit 0, and no rule runs. --strict fails that run too.
   Upstream reports at most one section-order finding per run, so rerun after fixing it.
 
 examples
@@ -352,12 +397,19 @@ def build_parser():
     return parser
 
 
-def remedy_for(rule, severity, message):
+def remedy_for(rule, severity, message, path=None):
     if not rule:
+        if path:
+            for part, text in NO_RULE_VALUE_REMEDIES:
+                if part in message:
+                    return text
+            return NO_RULE_VALUE_FALLBACK
         for prefix, text in NO_RULE_REMEDIES:
             if message.startswith(prefix):
                 return text
         return NO_RULE_FALLBACK
+    if rule == "broken-ref" and message.startswith(EXTERNAL_REF_PREFIX):
+        return EXTERNAL_REF_REMEDIES.get(severity, EXTERNAL_REF_REMEDIES["warning"])
     if (rule, severity) in REMEDIES:
         return REMEDIES[(rule, severity)]
     if rule in REMEDIES:
@@ -518,7 +570,8 @@ def render_file_report(path, data, strict, stream):
             key = (finding.get("rule") or "-", finding.get("severity") or "-",
                    finding.get("message") or "")
             label = key[0]
-            text = remedy_for(finding.get("rule"), finding.get("severity"), key[2])
+            text = remedy_for(finding.get("rule"), finding.get("severity"), key[2],
+                              finding.get("path"))
             if (label, text) not in seen:
                 seen.append((label, text))
         w_label = max(len(label) for label, _ in seen)
@@ -540,9 +593,10 @@ def render_file_report(path, data, strict, stream):
 
 def print_rules(stream):
     stream.write(
-        "Rule ids emitted by %s@%s lint. `broken-ref` covers two different defects,\n"
-        "one per severity. The registry name `omitted-rules` is never printed: it\n"
-        "emits declared-omission, redundant-omission and unknown-omission instead.\n\n"
+        "Rule ids emitted by %s@%s lint. `broken-ref` is listed five times: twice for\n"
+        "token references and three times for `@path` references in the prose. The\n"
+        "registry name `omitted-rules` is never printed: it emits declared-omission,\n"
+        "redundant-omission and unknown-omission instead.\n\n"
         % (PACKAGE, DEFAULT_VERSION)
     )
     w_rule = max(len(rule) for rule, _ in RULE_LISTING)
@@ -550,9 +604,14 @@ def print_rules(stream):
     for rule, severity in RULE_LISTING:
         stream.write("  %-*s  %-*s  %s\n" % (
             w_rule, rule, w_sev, severity, remedy_for(rule, severity, "")))
+        if (rule, severity) == ("broken-ref", "warning"):
+            for sev in EXTERNAL_REF_LISTING:
+                stream.write("  %-*s  %-*s  @path: %s\n" % (
+                    w_rule, rule, w_sev, sev, EXTERNAL_REF_REMEDIES[sev]))
     stream.write(
-        "\nA finding with no rule id at all comes from the frontmatter parser, before\n"
-        "any rule runs (an unparseable or absent YAML block).\n"
+        "\nA finding with no rule id comes from one of two places. With a path, it names\n"
+        "a token value the format does not accept, and the rules still ran. Without a\n"
+        "path, the YAML is absent, unparseable or defines one key twice, and no rule ran.\n"
     )
 
 

@@ -11,11 +11,12 @@
 #   * a component class (backgroundColor with no textColor) that no rule checked
 #   * templates drifting off lint-clean
 #   * a file with no tokens at all linting at zero errors (the fabrication gate)
+#   * a grouped dark theme passing check-contrast because its tokens were not read
 #
 # Fixtures are built here rather than committed, so the suite is self-contained and
 # runs the same way inside a packaged .skill archive.
 #
-# Requires network on first run: `lint` shells out to npx @google/design.md@0.4.0.
+# Requires network on first run: `lint` shells out to npx @google/design.md@0.5.0.
 # A missing npx FAILS rather than skips — a green gate that tested nothing is worse
 # than a red one.
 set -uo pipefail
@@ -65,6 +66,9 @@ if command -v npx >/dev/null 2>&1; then ok "npx present"
 else bad "npx present" "lint cannot run; this suite refuses to report green without it"; fi
 PY="./.venv/bin/python"; [ -x "$PY" ] || PY=python3
 ok "python: $PY"
+# Named, not discovered: a renamed file then fails here instead of running zero tests.
+exit_is "unit tests: grouped palettes and lint remedies" 0 \
+        "$PY" -m unittest tests.test_grouped_palette tests.test_lint_remedies
 
 # ---------------------------------------------------------------------------
 echo "== 1. lint contracts (SKILL.md 'Validation Evidence') =="
@@ -88,7 +92,7 @@ lint_is ../assets/template-skeleton.md          0 0 1 0
 lint_is ../assets/template-product-saas.md      0 0 1 0
 lint_is ../assets/template-editorial.md         0 0 1 0
 lint_is ../assets/template-cyrillic.md          0 0 1 0
-lint_is ../examples/example-saas-dashboard.md   0 0 2 0
+lint_is ../examples/example-saas-dashboard.md   0 0 3 0
 
 # ---------------------------------------------------------------------------
 echo "== 2. check-contrast =="
@@ -105,6 +109,77 @@ says    "--pair prints the measured ratio" "6.39" ./check-contrast "$SAAS" --pai
 # WI-031 (c): a fill with no label colour is checked by nothing, and silence read
 # as a pass. It must be named out loud.
 says    "UNCHECKED FILLS section is present" "UNCHECKED FILLS" ./check-contrast "$SAAS"
+
+# ---------------------------------------------------------------------------
+echo "== 2a. what design.md 0.5.0 accepts, rejects and still drops =="
+# grouped <dark on-surface>: a light/dark palette whose light pair passes.
+grouped() {
+  cat <<MD
+---
+version: alpha
+name: Grouped
+colors:
+  primary: "#1B4D3E"
+  on-primary: "#FFFFFF"
+  light:
+    surface: "#FAFDF7"
+    on-surface: "#1A1C19"
+  dark:
+    surface: "#10130E"
+    on-surface: "$1"
+typography:
+  body-md:
+    fontFamily: Inter
+    fontSize: 16px
+    lineHeight: 1.5
+rounded:
+  md: 8px
+spacing:
+  md: 16px
+motion:
+  fast:
+    duration: 150ms
+    timingFunction: ease-out
+---
+
+## Components
+
+\`\`\`yaml
+components:
+  progress-bar:
+    backgroundColor: "{colors.dark.surface}"
+\`\`\`
+MD
+}
+grouped "#3A3C38" >"$WORK/grouped-bad.md"
+grouped "#E1E3DC" >"$WORK/grouped-ok.md"
+exit_is "a failing pair in a dark group fails the palette" 1 ./check-contrast "$WORK/grouped-bad.md"
+says    "  ...and the pair is named in full" "dark.on-surface on dark.surface  <-- FAILS GATE" \
+        ./check-contrast "$WORK/grouped-bad.md"
+exit_is "the same palette passes once that pair is readable" 0 ./check-contrast "$WORK/grouped-ok.md"
+exit_is "--pair takes a grouped token name" 1 \
+        ./check-contrast "$WORK/grouped-bad.md" --pair dark.on-surface,dark.surface
+says    "a component in a body yaml block reaches UNCHECKED FILLS" \
+        "fill {colors.dark.surface} #10130e" ./check-contrast "$WORK/grouped-ok.md"
+exit_is "groups, motion and a body yaml block lint at zero errors" 0 ./lint "$WORK/grouped-ok.md"
+says    "motion tokens are counted" "1 motion token" ./lint "$WORK/grouped-ok.md"
+
+# A bare number is an error in typography and silence in spacing. Both halves are in
+# the skill's prose; the second one is the trap.
+sed 's/    lineHeight: 1.5/    lineHeight: 1.5\n    letterSpacing: 0/' "$WORK/grouped-ok.md" >"$WORK/bare-type.md"
+exit_is "letterSpacing: 0 is an error" 1 ./lint "$WORK/bare-type.md"
+says    "  ...and the remedy is the unit" "Add a unit to the bare number" ./lint "$WORK/bare-type.md"
+sed 's/^  md: 16px/  md: 16/' "$WORK/grouped-ok.md" >"$WORK/bare-space.md"
+exit_is "spacing: 16 is still not an error" 0 ./lint "$WORK/bare-space.md"
+if ./lint "$WORK/bare-space.md" 2>/dev/null | grep -qF "spacing token"; then
+  bad "spacing: 16 is still dropped from the census" "it was counted; the trap in SKILL.md is gone"
+else ok "spacing: 16 is still dropped from the census"; fi
+
+{ cat "$WORK/grouped-ok.md"; printf '\nMarkup: `@components/none.html`.\n'; } >"$WORK/ext-missing.md"
+{ cat "$WORK/grouped-ok.md"; printf '\nMarkup: `@../none.html`.\n'; } >"$WORK/ext-outside.md"
+exit_is "a missing @file reference is a warning" 0 ./lint "$WORK/ext-missing.md"
+says    "  ...and the remedy is about the file" "Correct the file name" ./lint "$WORK/ext-missing.md"
+exit_is "an @file reference outside the directory is an error" 1 ./lint "$WORK/ext-outside.md"
 
 # ---------------------------------------------------------------------------
 echo "== 3. extract-palette =="
@@ -251,6 +326,23 @@ exit_is "a hex absent from the source fails" 1 \
 says    "  ...and names the rule" "unsourced-hex" \
         ./tests/check-fabrication "$WORK/bad-hex.md" --image "$WORK/redacted.png"
 
+# The same unsourced hex in a body yaml block, which is a token source too.
+cat >"$WORK/body-hex.md" <<'MD'
+---
+version: alpha
+name: Body Tokens
+---
+
+## Colors
+
+```yaml
+colors:
+  primary: "#00ff00"
+```
+MD
+exit_is "an unsourced hex in a body yaml block fails" 1 \
+        ./tests/check-fabrication "$WORK/body-hex.md" --image "$WORK/redacted.png"
+
 # The skill's own shipped artifacts must survive their own gate.
 for f in ../assets/template-*.md ../examples/example-saas-dashboard.md ../examples/fixture-clean.md; do
   exit_is "$(basename "$f") has frontmatter" 0 ./tests/check-fabrication "$f"
@@ -258,7 +350,7 @@ done
 
 # ---------------------------------------------------------------------------
 echo
-if [ "$checks" -lt 30 ]; then
+if [ "$checks" -lt 45 ]; then
   echo "design-md test_e2e: FAIL — only $checks assertions ran; the suite did not execute"
   exit 1
 fi

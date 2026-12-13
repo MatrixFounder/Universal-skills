@@ -5,6 +5,8 @@ description: "Design system for the Kestrel Freight dispatch board, extracted fr
 omitted:
   - section: spacing
     reason: "Every gap measured on the board is a multiple of 4px, but a single screen cannot separate scale steps from one-off values, and steps that no visible element uses would be invention. Component padding is recorded as measured literals instead; the scale is deferred until a form screen and a detail drawer are supplied."
+  - section: motion
+    reason: "The source is one still screenshot. A duration or an easing curve cannot be read off it; both are deferred until a screen recording of the board is supplied."
 colors:
   primary: "#0F4C81"
   on-primary: "#FFFFFF"
@@ -307,17 +309,18 @@ Consequences, in the file:
 - Measured values are written as literals with no hedging.
 - Inferred values are written into the file (a file with no typography is not usable)
   and are named as inferences here and in the section that owns them.
-- Not-derivable values are absent. `spacing` is the one case the format can express
-  machine-readably, so it carries an `omitted` entry with a reason. The rest are
-  recorded in prose below, because `omitted` accepts exactly five section names --
-  `colors`, `typography`, `spacing`, `rounded`, `components` -- and "dark theme",
-  "states" and "motion" are not among them.
+- Not-derivable values are absent. `spacing` and `motion` are the two cases the format
+  can express machine-readably, so each carries an `omitted` entry with a reason. The
+  rest are recorded in prose below, because `omitted` accepts exactly six section names
+  -- `colors`, `typography`, `spacing`, `rounded`, `motion`, `components` -- and "dark
+  theme" and "states" are not among them.
 
 ### What would close the gaps
 
 One dark-theme screenshot of the same board; one hover and one focus state of a table
-row; one form screen and one detail drawer for the spacing ladder; a one-line answer
-from the front-end team naming the font. Until those arrive, this file is the light
+row; one form screen and one detail drawer for the spacing ladder; ten seconds of screen
+recording with the filter menu opening; a one-line answer from the front-end team naming
+the font. Until those arrive, this file is the light
 theme, at rest, of one screen.
 
 ## Colors
@@ -474,7 +477,8 @@ ladder runs the other way, and MD3's `surface-dim` / `surface-bright` pair exist
 give a dark scheme its range. Those two tokens are absent here on purpose -- inventing
 them from a light capture would produce two plausible hexes that no one measured and
 that the linter cannot fault, which is the exact failure mode this file is trying to
-avoid. `omitted` cannot express this, since it takes only the five section names.
+avoid. `omitted` cannot express this, since it takes only the six section names. When a
+dark capture arrives, its tokens go into a `dark` group and the ones above into `light`.
 
 ## Typography
 
@@ -535,10 +539,6 @@ is read down, not across: ETA deltas, pallet counts, weights, line-haul cost. Wi
 proportional figures the digits do not align in a column and a scanning dispatcher
 cannot compare magnitudes without reading each value. The slashed zero separates `0`
 from `O` in shipment references, which mix both.
-
-One export caveat: a unitless `lineHeight` is a CSS-correct multiplier and is used here
-for that reason, but `export --format css-tailwind` does not emit a `--leading-*`
-variable for it. Line heights must be reapplied by hand in a Tailwind v4 theme.
 
 ## Layout
 
@@ -630,6 +630,36 @@ operators who cannot separate the amber and green tints.
 
 There is no `xl` radius. No surface in the screenshot was large enough to need one, and
 a drawer has not been seen yet.
+
+## Motion & Micro-interaction
+
+Not derivable, and therefore not specified. `motion` is declared in `omitted` with the
+reason. The tooltip was captured mid-fade, so the product does animate something, and
+one frame of a fade says neither how long it lasts nor what curve it follows. Writing
+`150ms` and `ease-out` here would be the usual guess, and nothing in the file would mark
+it as one.
+
+The brief settles one thing without a number: "no decoration that competes with a
+status". Until a recording exists, read that as a limit. Nothing on the board moves to
+attract attention, and a chip that changes state changes in place.
+
+## Voice & Content Strategy
+
+The screenshot shows the product's words, and the brief gives their tone: "instrument
+panel, not marketing site". The strings below are copied from the board.
+
+| Where | String | What it shows |
+| :--- | :--- | :--- |
+| `button-primary` | `Assign carrier` | Verb and object, sentence case, no article |
+| `table-cell-numeric` | `+2h 15m` | A signed difference from the plan, not a clock time |
+| `table-row`, lane cell | `Rotterdam -> Warszawa Okecie` | Origin first; places in local spelling |
+
+Three patterns, read off three strings. They are what a new label on this board has to
+match, and they are inferences until a second screen confirms them.
+
+Not visible, so not specified: the wording of an error, an empty table, a confirmation,
+and anything `banner-exception` says beyond the one state it was captured in. Ask for
+those strings; do not write them in the product's name.
 
 ## Components
 

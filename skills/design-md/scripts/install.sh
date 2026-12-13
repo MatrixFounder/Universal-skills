@@ -11,7 +11,7 @@
 #
 # The design.md CLI itself is NOT installed by this script and never bundled:
 # it is fetched on demand by npx and pinned at the call site
-# (npx --yes @google/design.md@0.4.0). That package is Apache-2.0, Google LLC.
+# (npx --yes @google/design.md@0.5.0). That package is Apache-2.0, Google LLC.
 #
 # Idempotent: safe to re-run. Installs nothing globally and installs no system
 # packages — missing system tools are reported as hints, not actions.
@@ -181,10 +181,10 @@ echo
 # 5. Hints for host tools this script deliberately does not install
 # ---------------------------------------------------------------------------
 if command -v node >/dev/null 2>&1; then
-    say "node: $(node --version) (npx will fetch @google/design.md@0.4.0 on demand)"
+    say "node: $(node --version) (npx will fetch @google/design.md@0.5.0 on demand)"
 else
     warn "HINT: node is not on PATH. The design.md linter is reached through"
-    warn "      'npx --yes @google/design.md@0.4.0', which needs Node 18+."
+    warn "      'npx --yes @google/design.md@0.5.0', which needs Node 18+."
     warn "      Install it from https://nodejs.org/ — not installed for you."
     warn "      extract-palette is unaffected and works without Node."
 fi

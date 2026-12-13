@@ -126,6 +126,10 @@ spacing:
   2xl: 64px
   3xl: 96px
   4xl: 160px
+motion:
+  state:
+    duration: 100ms
+    timingFunction: linear
 components:
   article-body:
     backgroundColor: "{colors.surface}"
@@ -226,12 +230,12 @@ positive at every neutral step below `surface-container-lowest` `#FFFFFF`, which
 is pure white by choice; a cool grey dropped into the ramp is visible
 immediately next to the others.
 
-`omitted` is empty because all five schema sections — colors, typography,
-spacing, rounded, components — are defined here. Three things this system does
-have opinions about cannot be declared in `omitted` at all, because the field
-accepts only those five names: **there is no dark theme** (see Colors), **no
-motion tokens**, and **no icon sizing**. They are named here so their absence is
-a decision on the record rather than an oversight.
+`omitted` is empty because all six schema sections — colors, typography,
+spacing, rounded, motion, components — are defined here. Two things this system
+does have opinions about cannot be declared in `omitted` at all, because the
+field accepts only those six names: **there is no dark theme** (see Colors) and
+**no icon sizing**. They are named here so their absence is a decision on the
+record rather than an oversight.
 
 ## Colors
 
@@ -356,17 +360,17 @@ is `0em`. `label` is the exception at `+0.08em` — it is tracking for uppercase
 setting, which is why lowercase `label` looks over-spaced.
 
 **Two format limits worth knowing before you export.** Both were verified
-against `@google/design.md@0.4.0`:
+against `@google/design.md@0.5.0`:
 
-1. `fontFamily` values are emitted as a *single quoted string*. A stack written
-   as `fontFamily: "IBM Plex Sans, Arial, sans-serif"` exports to
-   `--font-body: "IBM Plex Sans, Arial, sans-serif";` — one invalid family name.
-   So each token names one family, and the fallback stack lives in the CSS that
+1. A font stack survives one of the three exports that carry typography. Written as
+   `fontFamily: "IBM Plex Sans, Arial, sans-serif"`, it reaches `css-tailwind`
+   as `--font-body: "IBM Plex Sans", "Arial", sans-serif;`, but `json-tailwind`
+   and `dtcg` emit it as a *single quoted string* — one invalid family name. So
+   each token names one family, and the fallback stack lives in the CSS that
    consumes these tokens.
-2. A unitless `lineHeight` (used throughout here, because it is the correct CSS
-   practice) is dropped by `export --format css-tailwind`. The leading has to be
-   restated by hand in Tailwind v4 output. It is preserved in this file, which
-   is the source of truth.
+2. `motion.state` reaches `json-tailwind` only. Every other export drops it
+   without a message, so a Tailwind v4 stylesheet has to restate the 100ms by
+   hand. It is preserved in this file, which is the source of truth.
 
 `fontFeature` and `fontVariation` are available in the schema and are left unset
 here: this system has not verified which OpenType features these two families
@@ -469,6 +473,50 @@ and 10px, chosen months apart. Six names mean the few rounded elements agree.
 The failure mode to avoid is the opposite one — a single radius applied to every
 element, which flattens the distinction between a figure (`md`), a chip (`xs`),
 and a control (`pill`) and is the clearest signature of an unconsidered system.
+
+## Motion & Micro-interaction
+
+**One token, because one thing on the page changes while it is being read.**
+`motion.state` is 100ms, `linear`: the colour of `link-inline`, `nav-link` and
+the subscribe button under the pointer. A colour has no path to follow, so it
+has no use for an easing curve.
+
+**Nothing on the page travels.** The list is short enough to check:
+
+- No reveal on scroll. A paragraph that fades in as the reader reaches it was
+  absent at the moment they looked for it.
+- No parallax on the lead image and no reading-progress bar. Both move at the
+  edge of vision while the eye is on the line.
+- No smooth scroll to a footnote or back. At 2,000 words it drags the whole
+  article past the reader, who then has to find the line again.
+- The detached masthead takes its bottom rule in one frame. It does not slide.
+
+`prefers-reduced-motion` therefore has nothing to switch off. If a later change
+gives it something, that change has broken this section.
+
+## Voice & Content Strategy
+
+The article belongs to its author, and this section does not touch it. What
+follows governs the words the site puts around it, set in `label`, `deck` and
+`caption`.
+
+| Element | Rule | Example |
+| :--- | :--- | :--- |
+| `kicker` | the section's name, one or two words, a noun | `Field notes` |
+| `deck-standfirst` | one sentence that states the article's claim | `The measure was settled before the screen, and the screen did not change it.` |
+| `byline` | author, date in full, reading time | `By the editors · 12 March 2026 · 9 min read` |
+| `figure-caption` | what to look at, then the credit | `The margin is wider than the column. Photograph: the publisher.` |
+| correction, in `error` | date, what was wrong, what is right | `Correction, 14 March 2026: an earlier version gave the print run as 3,000. It was 300.` |
+
+- **A standfirst claims, it does not advertise.** "Explores", "dives into" and
+  "a fascinating look at" tell the reader nothing the article has to keep.
+- **A link is the words that name its target**, never `here` or `read more`. A
+  link takes `primary`, the one accent on the page, and a vague link spends it on
+  a word that says nothing.
+- **A correction stays.** It sits above the first paragraph for as long as the
+  article is online, and the corrected sentence says what changed.
+- **No exclamation mark, no "must-read", no question in a title** unless the
+  article answers it.
 
 ## Components
 

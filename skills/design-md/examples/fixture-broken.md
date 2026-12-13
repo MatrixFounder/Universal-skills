@@ -47,7 +47,7 @@ Planted defects, in document order, with the rule id each one fires:
 | # | Planted defect | Location | Rule id | Severity |
 | :--- | :--- | :--- | :--- | :--- |
 | 1 | `descriptoin:` — `description` with two letters transposed | frontmatter, top level | `unknown-key` | warning |
-| 2 | `omitted: [Elevation]` — `Elevation` is not one of the five valid section names | frontmatter, `omitted` | `unknown-omission` | warning |
+| 2 | `omitted: [Elevation]` — `Elevation` is not one of the six valid section names | frontmatter, `omitted` | `unknown-omission` | warning |
 | 3 | `radii:` — a token-shaped map under a key the schema does not know | frontmatter, top level | `token-like-ignored` | warning |
 | 4 | `rounded: "{rounded.xl}"` — `rounded` defines only `md` | `components.button-primary` | `broken-ref` | **error** |
 | 5 | `elevation: "2dp"` — not in the closed component sub-token set | `components.button-primary` | `broken-ref` | warning |
@@ -57,7 +57,7 @@ Planted defects, in document order, with the rule id each one fires:
 An eighth finding, `token-summary` (info), is not a defect. The linter emits it
 whenever tokens are defined.
 
-Measured with `@google/design.md@0.4.0`: exit code `1`, `summary` exactly
+Measured with `@google/design.md@0.5.0`: exit code `1`, `summary` exactly
 `{"errors": 1, "warnings": 6, "infos": 1}`, eight findings total.
 
 Two notes on how the planted defects interact:
@@ -92,9 +92,9 @@ fire and add a finding the table above does not account for.
 
 ## Elevation & Depth
 
-The frontmatter declares `Elevation` in `omitted`, which is invalid — the five
-accepted section names are `colors`, `typography`, `spacing`, `rounded`, and
-`components`. There is no elevation token section in the format, and no
+The frontmatter declares `Elevation` in `omitted`, which is invalid — the six
+accepted section names are `colors`, `typography`, `spacing`, `rounded`, `motion`,
+and `components`. There is no elevation token section in the format, and no
 elevation component sub-token. That is defect 2, and it is the most common
 honest mistake in hand-written DESIGN.md files.
 

@@ -1,11 +1,12 @@
 # DESIGN.md — linter rules
 
-Complete rule reference for `@google/design.md@0.4.0 lint`. For every rule:
+Complete rule reference for `@google/design.md@0.5.0 lint`. For every rule:
 what fires it, the verbatim message it prints, and the remedy.
 
 Every message and every fenced output block in this file was produced by
-running the linter on a real file on 2026-08-28. Nothing here is paraphrased
-and nothing is reconstructed from memory. Where a claim is about the
+running the linter on a real file, last on 2026-12-13. Nothing here is paraphrased
+and nothing is reconstructed from memory. "0.4.0" names the version this skill
+pinned before; both versions were run wherever the text compares them. Where a claim is about the
 implementation rather than about observed output, it is marked as such.
 
 Companion references: `spec-anatomy.md` (the schema the rules police),
@@ -15,7 +16,7 @@ goes in the file), `anti-slop.md` (quality rules the linter does not check).
 Invocation used throughout:
 
 ```
-cd /tmp && npx --yes @google/design.md@0.4.0 lint <ABSOLUTE-PATH>
+cd /tmp && npx --yes @google/design.md@0.5.0 lint <ABSOLUTE-PATH>
 ```
 
 `cd /tmp` first: a workspace elsewhere shadows the bin name. Pass an absolute
@@ -23,7 +24,7 @@ path. The first `npx` run takes about 30 seconds while the package is fetched.
 
 ---
 
-## 1. Fast lookup — thirteen rule ids, fourteen rows
+## 1. Fast lookup — thirteen rule ids, seventeen rows
 
 Resolve a finding without reading the rest of this file. `severity` is the
 severity the rule emits; only `error` affects the exit code (§3).
@@ -32,6 +33,9 @@ severity the rule emits; only `error` affects the exit code (§3).
 | :--- | :--- | :--- | :--- |
 | `broken-ref` | error | Define the token the reference names, or repoint `{path.to.token}` at a path that exists. | §5 |
 | `broken-ref` | warning | Rename the component key to one of the eight valid sub-tokens, or move the idea into the prose body. | §6 |
+| `broken-ref`, message starts `External reference` | error | Point the `@path` at a file inside the DESIGN.md directory. | §5.1 |
+| `broken-ref`, same | warning | Correct the file name or the `#anchor`, or create the file. | §5.1 |
+| `broken-ref`, same | info | No action. The fragment is not checked for that file type. | §5.1 |
 | `missing-primary` | warning | Add a `primary` key under `colors`, or rename the accent token to `primary`. | §7 |
 | `contrast-ratio` | warning | Route 1: change one of the two colors until the pair reaches 4.5:1. Routes 2 and 3: keep the measured hex, leave the warning standing, explain it. | §8 |
 | `orphaned-tokens` | warning | Reference the token from a component, or rename it into the MD3 family vocabulary. | §9 |
@@ -43,21 +47,20 @@ severity the rule emits; only `error` affects the exit code (§3).
 | `token-like-ignored` | warning | Move those values under a recognized section; `export` ignores the key as written. | §15 |
 | `declared-omission` | info | No action. This is `omitted` working as intended. | §16 |
 | `redundant-omission` | warning | Remove the name from `omitted`, or remove the tokens it still defines. | §17 |
-| `unknown-omission` | warning | Use one of the five valid section names under `omitted`. | §18 |
+| `unknown-omission` | warning | Use one of the six valid section names under `omitted`. | §18 |
 
-Thirteen distinct ids, fourteen rows: `broken-ref` occupies two of them
+Thirteen distinct ids, seventeen rows: `broken-ref` occupies five of them
 (§2). A finding with **no** `rule` key at all comes from the parser or from the
-model builder, before any rule runs; the model's are **errors** and they do move
-the exit code — see §19.
+model builder, before any rule runs. Most of the model's are **errors**, and they
+do move the exit code — see §19.
 
 ---
 
-## 2. Eleven descriptors, thirteen ids, fourteen rows
+## 2. Eleven descriptors, thirteen ids, seventeen rows
 
 The rule registry holds **eleven** rule descriptors. Lint output carries
-**thirteen** distinct `rule` strings, in **fourteen** distinct
-(`rule`, `severity`) combinations — the fourteen rows of §1. The numbers
-diverge for two independent reasons, and both are traps.
+**thirteen** distinct `rule` strings. §1 lists them as **seventeen** rows, one per
+defect. The numbers diverge for two independent reasons, and both are traps.
 
 **Trap 1 — one descriptor emits three foreign ids.** The descriptor named
 `omitted-rules` never writes its own name into output. It emits
@@ -67,18 +70,19 @@ finds nothing, on any file, ever. Do not build a check on that string. Ten
 descriptors emit their own name; this one emits three others. Eleven
 descriptors, thirteen ids.
 
-**Trap 2 — one descriptor emits at two severities.** `broken-ref` is `error`
-for an unresolvable `{reference}` and `warning` for an unrecognized component
-sub-token. Same `rule` value, different `severity`, different defect,
-different fix. This adds no new id — it splits one id across two rows, which
-is how thirteen ids become fourteen rows. A finding is identified by the
-**pair** (`rule`, `severity`), not by `rule` alone.
+**Trap 2 — one descriptor covers five defects.** `broken-ref` is `error` for an
+unresolvable `{reference}` and `warning` for an unrecognized component
+sub-token. Since 0.5.0 it also covers `@path` file references, at `error`,
+`warning` and `info` (§5.1). So the pair (`rule`, `severity`) identifies a
+finding for every id except this one: a `broken-ref` error is a token or a file,
+and only the message says which. Every message about a file starts with
+`External reference`.
 
 Registry order, with the ids each descriptor can emit:
 
 | # | Descriptor | Emits | Severity |
 | :--- | :--- | :--- | :--- |
-| 1 | `broken-ref` | `broken-ref` | error **and** warning |
+| 1 | `broken-ref` | `broken-ref` | error, warning **and** info |
 | 2 | `missing-primary` | `missing-primary` | warning |
 | 3 | `contrast-ratio` | `contrast-ratio` | warning |
 | 4 | `orphaned-tokens` | `orphaned-tokens` | warning |
@@ -93,7 +97,7 @@ Registry order, with the ids each descriptor can emit:
 | 11 | `omitted-rules` | `unknown-omission` | warning |
 
 There is no severity configuration and no rule-disable mechanism in
-`0.4.0`. Every rule runs on every lint, at the severity listed.
+`0.5.0`. Every rule runs on every lint, at the severity listed.
 
 ---
 
@@ -113,13 +117,13 @@ color, no typography, a palette nothing references, a body whose sections are
 out of order, and a misspelled top-level key that `export` silently drops —
 and still "pass".
 
-Exactly one rule produces errors: `broken-ref`, and only in its
-unresolvable-reference variant. Everything else in the registry is advisory to
-the exit code.
+Exactly one rule produces errors: `broken-ref`, for a `{reference}` that does not
+resolve and for an `@path` that leaves the directory. Everything else in the
+registry is advisory to the exit code.
 
 Errors are not confined to the registry, though. Before any rule runs, the
-model builder validates every token *value* and emits its own findings — all
-at `error`, all with **no** `rule` id (§19.2). A file can therefore exit 1 with
+model builder validates every token *value* and emits its own findings — nearly
+all at `error`, all with **no** `rule` id (§19.2). A file can therefore exit 1 with
 no `broken-ref` anywhere in its output. Do not read "exit 1" as "broken
 reference".
 
@@ -129,8 +133,8 @@ Two consequences an agent MUST internalise:
    Report the `summary` triple. `{"errors": 0, "warnings": 6, "infos": 1}` is
    not clean.
 2. **Treat warnings as the real signal.** The error class covers a narrow band
-   of syntactic defects — unresolvable component references and unparseable
-   token values. The warning class covers every substantive complaint the tool
+   of syntactic defects — references that do not resolve and token values the
+   format rejects. The warning class covers every substantive complaint the tool
    knows how to make.
 
 The skill's wrapper closes this gap with `--strict`, which fails on warnings
@@ -147,7 +151,7 @@ A finding is a JSON object with up to four keys:
 | `severity` | always | `error` \| `warning` \| `info` |
 | `message` | always | English prose, one line |
 | `rule` | usually | rule id; **absent** on parser- and model-level findings (§19) |
-| `path` | sometimes | dotted location, e.g. `components.button-primary` |
+| `path` | sometimes | dotted location, e.g. `components.button-primary`; for a file reference, the `##` heading it stands under |
 
 `path` is absent on findings that are about the file as a whole rather than a
 location in it — `token-summary` and `section-order` both omit it.
@@ -203,15 +207,43 @@ reference at a path that exists. Check three things in order:
 1. **The section exists.** `{rounded.xl}` needs a `rounded:` map.
 2. **The key exists in it.** Keys are case-sensitive and exact; `{rounded.MD}`
    does not find `md`.
-3. **The path has exactly two segments.** `{typography.body-md.fontSize}`
-   does not resolve — references point at whole tokens, not at properties
-   inside them. See `spec-anatomy.md` §on references.
+3. **The path names one whole token.** `{typography.body-md.fontSize}` does not
+   resolve — references point at tokens, not at properties inside them. Neither
+   does `{colors.light}` when `light` is a group; `{colors.light.surface}` does.
+   See `spec-anatomy.md` §3.3–§3.4.
 
 **Honest limit.** This rule only inspects references inside `components`. A
 broken reference used as the *value* of a `colors`, `rounded`, or `spacing`
 token is dropped silently — no error, no warning, the token simply vanishes
 from the map. The only visible trace is a smaller count in `token-summary` (§10). If a
 token you wrote is not in the count, look for a bad reference in its value.
+
+### 5.1 `broken-ref` — file references
+
+Inline code whose whole content is `@path.ext` or `@path.ext#fragment` is a
+reference to a file next to DESIGN.md (`spec-anatomy.md` §3.5). Five messages,
+each quoted from a real run:
+
+| Severity | Message |
+| :--- | :--- |
+| error | ``External reference `@../secret.md` resolves outside the DESIGN.md directory.`` |
+| error | ``External reference `@/etc/hosts.txt` resolves outside the DESIGN.md directory.`` |
+| warning | ``External reference `@missing.html` does not exist.`` |
+| warning | ``External reference `@components/button.html#nope` has no matching anchor `#nope`.`` |
+| info | ``External reference `@button.tsx#Button` fragment `#Button` is not checked for this file type.`` |
+
+`path` is the `##` heading the reference stands under, such as `Components`. The
+check also reads every Markdown file that DESIGN.md points to, up to 32 of them.
+A finding from one of those has that file in `path`: `guides/color.md#Contrast`.
+All paths, theirs included, resolve from the directory of DESIGN.md.
+
+**REMEDY.** For an error, move the file inside the directory or drop the
+reference. For a warning, correct the name or the anchor. When the code span was
+never meant as a reference, reword it: `` `@google/design.md` `` alone in
+backticks is read as a missing file, `` `@google/design.md@0.5.0` `` is not.
+
+**Honest limit.** The rule checks that the file and the anchor exist. It does not
+read the markup, so a reference file that contradicts the tokens lints clean.
 
 ---
 
@@ -263,7 +295,8 @@ ever see it.
 
 **Default severity:** warning.
 
-**Fires when:** the `colors` map is non-empty and has no key named `primary`.
+**Fires when:** the `colors` map is non-empty and no token in it is named
+`primary`, at the top level or inside a group.
 
 **Message template:**
 
@@ -285,8 +318,9 @@ No 'primary' color defined. The agent will auto-generate key colors, reducing yo
 ```
 
 **REMEDY.** Add a `primary` key, or rename the token that already plays that
-role. The check is on the literal key name `primary` — `brand`, `accent`,
-`main`, and `primary-500` all fail it.
+role. The check is on the literal name `primary` as a whole path segment —
+`light.primary` satisfies it; `brand`, `accent`, `main`, and `primary-500` all
+fail it.
 
 This rule pairs with `orphaned-tokens` (§9): both push a palette toward the
 MD3 family vocabulary. Renaming `accent` to `primary` silences this warning
@@ -357,6 +391,10 @@ routes the finding is the deliverable, not the obstacle.
   WCAG's 3:1 non-text threshold is not implemented.
 - The threshold is AA 4.5:1 flat. There is no AAA (7:1) check and no
   large-text exemption (3:1).
+- The comparison uses the exact ratio and the message a rounded one, so a pair
+  just under the line reads `contrast ratio 4.50:1, below WCAG AA minimum of
+  4.5:1`. White on `#647d66` is such a pair. `scripts/check-contrast` rounds first
+  and passes it.
 
 `scripts/check-contrast` exists because of this gap: it walks all
 text-on-surface pairs and reports AAA as well. A file that passes
@@ -405,6 +443,18 @@ Per the implementation (`linter/rules/orphaned-tokens.ts`):
 
 ```
 primary  secondary  tertiary  error  surface  background  outline
+```
+
+**A group defeats the normalization.** The steps above run on the full token name,
+and no step removes a group. `dark.surface` keeps the family `dark.surface`, which
+is not in the set, so it is flagged unless a component references it. The spec
+recommends this very shape for themes. A flat `surface-dark` is flagged for the
+same reason. Verified on a palette with `light` and `dark` groups where the only
+component uses the light pair:
+
+```
+'dark.surface' is defined but never referenced by any component.
+'dark.on-surface' is defined but never referenced by any component.
 ```
 
 ### 9.2 Verified: what survives normalization
@@ -499,7 +549,10 @@ Three fixes, in order of preference:
 
 1. **Reference the token from a component.** This is the fix the rule is
    actually asking for. If a color has a job, some component uses it; if no
-   component uses it, ask whether the color has a job.
+   component uses it, ask whether the color has a job. For a themed palette this is
+   the only fix: write the `-dark` variant of the components that use the pair. A
+   token that no sub-token can carry, such as `dark.outline`, keeps its warning;
+   name it in the hand-back.
 2. **Rename it into the MD3 family vocabulary.** A token whose family is
    `primary`, `secondary`, `tertiary`, `error`, `surface`, `background`, or
    `outline` is never flagged regardless of what references it. The full
@@ -541,7 +594,8 @@ components.
 **Default severity:** info. Fires on every file that defines any tokens. It is
 not a complaint.
 
-**Message template.** Counts for the five categories, in fixed order, with
+**Message template.** Counts for the six categories — colors, typography,
+rounding, spacing, motion, components — in fixed order, with
 each noun singularised at count 1, and **categories with a count of zero
 dropped from the sentence entirely**:
 
@@ -549,13 +603,13 @@ dropped from the sentence entirely**:
 Design system defines 4 colors, 1 typography scale, 1 rounding level, 1 spacing token, 2 components.
 ```
 
-No `path`.
+No `path`. Grouped tokens count one by one.
 
 **Verified variants**, all from real probes:
 
 ```
 Design system defines 47 colors, 8 typography scales, 6 rounding levels, 8 spacing tokens, 10 components.
-Design system defines 5 colors, 2 typography scales, 2 rounding levels, 2 spacing tokens, 2 components.
+Design system defines 11 colors, 2 typography scales, 3 rounding levels, 4 spacing tokens, 1 motion token, 2 components.
 Design system defines 2 colors, 1 typography scale, 1 rounding level, 1 spacing token.
 Design system defines 1 color.
 ```
@@ -570,9 +624,10 @@ with no finding of any kind:
 - an unresolvable `{reference}` as the value of a `colors`, `rounded`, or
   `spacing` token (§5);
 - a bare unitless number under `rounded` or `spacing` (`md: 8`), which YAML
-  reads as an integer and the model never turns into a dimension. A *quoted*
-  unitless string behaves differently by section: `spacing: {sm: "8"}` is
-  dropped in silence, `rounded: {sm: "8"}` raises a rule-less error (§19.2).
+  reads as an integer and the model never turns into a dimension. This holds in
+  0.5.0, although the same number in `typography` is now an error (§19.2). A
+  *quoted* unitless string behaves differently by section: `spacing: {sm: "8"}` is
+  dropped in silence, `rounded: {sm: "8"}` raises a rule-less error.
 
 Verified on a probe writing eight tokens — two colors, three `rounded` entries
 and three `spacing` entries, exactly one of each map sound:
@@ -717,17 +772,18 @@ canonical section order.
 **Canonical order:**
 
 ```
-Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components, Do's and Don'ts
+Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Motion & Micro-interaction, Voice & Content Strategy, Components, Do's and Don'ts
 ```
 
-Three aliases resolve: `Brand & Style` → Overview, `Layout & Spacing` →
-Layout, `Elevation` → Elevation & Depth.
+Five aliases resolve: `Brand & Style` → Overview, `Layout & Spacing` →
+Layout, `Elevation` → Elevation & Depth, and both `Motion` and
+`Motion & Micro-interactions` → Motion & Micro-interaction.
 
 **Message template.** The message names the offending pair and then repeats
 the whole canonical order:
 
 ```
-Section 'Typography' appears before 'Colors', which is out of order. Expected order: Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components, Do's and Don'ts
+Section 'Typography' appears before 'Colors', which is out of order. Expected order: Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Motion & Micro-interaction, Voice & Content Strategy, Components, Do's and Don'ts
 ```
 
 No `path`.
@@ -737,7 +793,7 @@ No `path`.
 ```
 {
   "severity": "warning",
-  "message": "Section 'Typography' appears before 'Colors', which is out of order. Expected order: Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components, Do's and Don'ts",
+  "message": "Section 'Typography' appears before 'Colors', which is out of order. Expected order: Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Motion & Micro-interaction, Voice & Content Strategy, Components, Do's and Don'ts",
   "rule": "section-order"
 }
 ```
@@ -755,13 +811,15 @@ No `path`.
    present.
 3. **Unknown headings cost nothing.** A heading that resolves to no canonical
    name is filtered out before the comparison. Extra `##` sections
-   (`## Motion`, `## Voice`, `## Accessibility`) are free and do not disturb
-   the ordering check.
+   (`## Voice`, `## Accessibility`) are free and do not disturb the ordering
+   check. `## Motion` is no longer one of them: it resolves to a section since
+   0.5.0, so a file that kept it after `## Components` now gets this warning.
 
-**Honest limit — there is no completeness rule.** Nothing requires all eight
-sections to be present. The upstream reference example ships seven `##`
+**Honest limit — there is no completeness rule.** Nothing requires all ten
+sections to be present, and nothing reports a section that appears twice. The
+upstream reference example ships seven `##`
 headings (no `Do's and Don'ts`) and lints at 0 errors / 0 warnings. Requiring
-all eight is a house rule of this skill, enforced by review and by the
+all ten is a house rule of this skill, enforced by review and by the
 templates in `assets/`, not by the linter. Do not claim the linter checks it.
 
 One typographic trap: the canonical name uses the ASCII apostrophe in `Do's
@@ -782,7 +840,7 @@ whitelist.
 Schema keys:
 
 ```
-version  name  description  omitted  colors  typography  rounded  spacing  components
+version  name  description  omitted  colors  typography  rounded  spacing  motion  components
 ```
 
 **Message template:**
@@ -811,9 +869,13 @@ real cases are `colours` → `colors`, `descriptoin` → `description`,
 **Honest limit — distant custom keys are silent.** The schema is deliberately
 extensible: unknown top-level keys are allowed. A key more than two edits away
 from every schema key produces **no** `unknown-key` finding. `radii`,
-`elevation`, `shadows`, `breakpoints`, `motion` all pass this rule without
+`elevation`, `shadows` and `breakpoints` all pass this rule without
 comment. That silence is not approval — `export` ignores them all. The
 companion rule §15 catches the subset of them that look like token maps.
+
+Short words sit close to `motion`, so a custom key named `action` or `option`
+draws `did you mean "motion"?`. The suggestion is a spelling distance, not advice.
+Give the key a longer name.
 
 ---
 
@@ -830,7 +892,7 @@ far away to notice.
 **Message template:**
 
 ```
-"radii" looks like a design-token map but is not a recognized schema key (colors, typography, spacing, rounded, components). It will be silently ignored by export commands. Rename it to a supported key or move its values under a recognized section.
+"radii" looks like a design-token map but is not a recognized schema key (colors, typography, spacing, rounded, motion, components). It will be silently ignored by export commands. Rename it to a supported key or move its values under a recognized section.
 ```
 
 `path` is the offending key.
@@ -841,7 +903,7 @@ far away to notice.
 {
   "severity": "warning",
   "path": "radii",
-  "message": "\"radii\" looks like a design-token map but is not a recognized schema key (colors, typography, spacing, rounded, components). It will be silently ignored by export commands. Rename it to a supported key or move its values under a recognized section.",
+  "message": "\"radii\" looks like a design-token map but is not a recognized schema key (colors, typography, spacing, rounded, motion, components). It will be silently ignored by export commands. Rename it to a supported key or move its values under a recognized section.",
   "rule": "token-like-ignored"
 }
 ```
@@ -852,14 +914,14 @@ describe elevation in the `## Elevation & Depth` prose (§6 makes the same
 point about component sub-tokens).
 
 The warning is telling you something concrete about downstream behaviour, not
-about style: `export` reads only the five recognized token sections. Values
+about style: `export` reads only the recognized token sections. Values
 under any other key never reach a Tailwind config, a DTCG file, or a CSS
 variable. They exist only in the YAML.
 
 **Search depth — measured.** The scan descends through nested plain objects
 with no depth limit reached in testing; a YAML list stops it. Each row is a
 whole frontmatter body under `name: Probe`, linted with
-`cd /tmp && npx --yes @google/design.md@0.4.0 lint <ABSOLUTE-PATH>`:
+`cd /tmp && npx --yes @google/design.md@0.5.0 lint <ABSOLUTE-PATH>`:
 
 | Frontmatter under the unknown key | Fires | `path` reported |
 | :--- | :--- | :--- |
@@ -902,13 +964,13 @@ two rules can be told apart in the output.
 **Default severity:** info. Emitted by the `omitted-rules` descriptor. This is
 the good case — the file said "I do not specify this" and meant it.
 
-**Fires when:** a section name under `omitted` is one of the five valid names
+**Fires when:** a section name under `omitted` is one of the six valid names
 and that section defines no tokens.
 
 Valid section names, lowercased, exhaustive:
 
 ```
-colors  typography  spacing  rounded  components
+colors  typography  spacing  rounded  components  motion
 ```
 
 **Message template:**
@@ -953,7 +1015,9 @@ as a bare string — the array accepts both forms mixed):
 
 Note what did *not* fire: `missing-sections` stayed quiet about `spacing`
 because it was declared. That is the trade — one info replaces another, and
-the file now records a decision instead of a hole.
+the file now records a decision instead of a hole. `motion` is the one name with
+nothing to replace: no rule reports missing motion tokens, so declaring it adds an
+info and a fact.
 
 **REMEDY.** None. Do not remove `omitted` entries to reduce the info count.
 The `reason` field costs nothing and is the only place the file explains why
@@ -1027,7 +1091,7 @@ this warning as a staleness alarm on `omitted`.
 
 **Default severity:** warning. Emitted by the `omitted-rules` descriptor.
 
-**Fires when:** a name under `omitted` is not one of the five valid section
+**Fires when:** a name under `omitted` is not one of the six valid section
 names. Matching is on the lowercased name.
 
 **Message template:**
@@ -1050,14 +1114,14 @@ Lowercase first word, and the name is echoed in its original case. `path` is
 }
 ```
 
-**REMEDY.** Use one of the five valid names, or delete the entry.
+**REMEDY.** Use one of the six valid names, or delete the entry.
 
 `omitted` names **token sections**, not body sections. This is the single most
-common honest mistake in hand-written DESIGN.md files: the body has eight
+common honest mistake in hand-written DESIGN.md files: the body has ten
 sections, so `omitted: [Elevation]` or `omitted: [layout]` looks right. It is
 not. There is no `elevation` token section and no `layout` token section — the
-five names are `colors`, `typography`, `spacing`, `rounded`, `components`, and
-nothing else.
+six names are `colors`, `typography`, `spacing`, `rounded`, `components`,
+`motion`, and nothing else.
 
 If you want to record that the system deliberately has no elevation, write it
 as a sentence under `## Elevation & Depth`. That is where the format keeps it.
@@ -1072,7 +1136,8 @@ findings, and neither writes a `rule` key. Code that does
 `finding.rule.startsWith(...)` crashes on them.
 
 The two stages differ in severity, and the difference decides the exit code:
-parser findings are warnings, model findings are errors.
+parser findings are warnings, and nearly all model findings are errors. They also
+differ in shape: a model finding has a `path`, a parser finding has none.
 
 ### 19.1 Parser findings — warnings
 
@@ -1106,11 +1171,12 @@ the point in §3.
 A YAML syntax error inside the block produces a similar rule-less finding
 quoting the line and column. Fix the syntax at the quoted position and rerun.
 
-### 19.2 Model findings — errors
+### 19.2 Model findings — errors, with one warning
 
-The model builder resolves every token value to a color, a dimension, or a
-typography property, and rejects the ones it cannot. Its findings carry
-`severity: error` and a `path`, never a `rule`. They are **prepended** to the
+The model builder resolves every token value to a color, a dimension, a
+typography property or a motion property, and rejects the ones it cannot. Its
+findings carry a `path`, never a `rule`. The severity is `error`, except for an
+unknown property name, which is a `warning`. They are **prepended** to the
 rule findings, and they count toward `summary.errors` — so they move the exit
 code without any rule having fired.
 
@@ -1149,7 +1215,8 @@ map, so `missing-primary` fires on top and `token-summary` counts one color
 where two were written. One typo, three findings, only one of which names the
 cause.
 
-The messages, all at `error`, all rule-less, each quoted from a real run:
+The messages, all rule-less, each quoted from a real run. The first group is at
+`error`:
 
 | `path` | Message |
 | :--- | :--- |
@@ -1159,6 +1226,25 @@ The messages, all at `error`, all rule-less, each quoted from a real run:
 | `typography.<t>.fontFamily` | `'#336699' appears to be a color, not a valid font family.` |
 | `typography.<t>.fontWeight` | `'semibold' is not a valid font weight. Expected a number.` |
 | `typography.<t>.fontSize` | `'16pt' has an invalid unit 'pt'. Only px, rem, and em are allowed.` |
+| `typography.<t>.letterSpacing` | `'0' is not a valid dimension. Include a unit (px, rem, or em).` |
+| `typography.<t>` | `'typography.mixed' mixes typography properties and nested objects; entries must be either a typography token or a group of tokens.` |
+| `typography.<t>` | `Empty typography entry at 'typography.empty'. Expected typography properties or nested tokens.` |
+| `motion.<t>.duration` | `'0.2s' is not a valid ms duration (e.g., 100ms, 250ms).` |
+| `motion.<t>.timingFunction` | `'spring' is not a valid timing function (expected linear, ease, ease-in, ease-out, ease-in-out, steps(...), or cubic-bezier(...)).` |
+| `colors.<group>-<token>` | `Grouped colors token flattens to 'primary-light', which is already defined.` |
+
+The second group is at `warning`:
+
+| `path` | Message |
+| :--- | :--- |
+| `typography.<t>.<property>` | `'foo' is not a recognized typography property. Valid properties: fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, fontFeature, fontVariation.` |
+| `motion.<t>.<property>` | `'easing' is not a recognized motion property. Valid properties: duration, delay, timingFunction.` |
+
+**A bare number in `typography` is new here, and it breaks files that used to
+pass.** `fontSize: 16` and `letterSpacing: 0` are errors in 0.5.0. In 0.4.0 both
+were dropped without a finding, so a file can go from exit 0 to exit 1 with no
+edit. The fix is a unit, also on zero: `0px` or `0em`. Only `lineHeight` takes a
+plain number.
 
 **`spacing` has no entry in that table, and that is the asymmetry to remember.**
 A bad `rounded` dimension is an error; the same value under `spacing` is
@@ -1166,23 +1252,17 @@ dropped without a word (§10). Do not infer from a clean run that the `spacing`
 map contains what you wrote — read the count.
 
 **REMEDY.** Fix the value; the message quotes the offending literal and `path`
-locates it exactly. One caution about the wrapper: these findings have no rule
-id, so they fall through to its generic no-rule remedy, which talks about
-frontmatter syntax and is wrong here. Read the upstream message, not the
-remedy line.
+locates it exactly. The wrapper prints `-` as the rule and gives a remedy for the
+value, not for the YAML syntax.
 
 ### 19.3 Body `yaml` fences are a second token source
 
 The parser collects fenced code blocks tagged `yaml` or `yml` **anywhere in
 the body** and merges them into the token set alongside the frontmatter.
 
-This is not in the published format spec. `design.md spec` describes a
-DESIGN.md as "two parts: An optional YAML frontmatter, and a markdown body",
-and calls the body "human-readable design rationale and guidance". Only the
-parser's own error message admits the second source: "Expected frontmatter
-(---) or fenced yaml code blocks." The spec itself illustrates the schema with
-```` ```yaml ```` fences, so an author who documents their own tokens in the
-same style walks straight into this.
+The published spec documents this form since 0.5.0: short metadata in the
+frontmatter, and each token map in a block under its section. An author who only
+wants to *show* some YAML in the prose walks straight into it.
 
 Two outcomes, both verified.
 
@@ -1211,8 +1291,10 @@ The two spacing tokens in that count came out of a code fence in the prose.
 `missing-sections` stayed quiet because, as far as the linter is concerned,
 the section exists.
 
-**Hard stop, when a key collides.** If one top-level key appears in both the
-frontmatter and a body fence, parsing fails and **no rule runs at all**. Here
+**Hard stop, when a key collides.** If one top-level key appears in two blocks,
+the frontmatter or a body fence, parsing fails and **no rule runs at all**. (The
+spec says such a file is an error and must be rejected; the CLI gives this
+warning.) Here
 the frontmatter declares `omitted: [components]` and the prose shows a second
 `omitted:` example:
 
@@ -1265,10 +1347,10 @@ with that one fence retagged:
 }
 ```
 
-Both findings came back. Treat this as a rule when authoring: only the
-frontmatter carries tokens, and a fence tagged `yaml` or `yml` in the body is
-not an illustration, it is input. The four templates in `assets/` carry no
-body `yaml` fence, and adding one to them would be a regression.
+Both findings came back. Treat this as a rule when authoring: a fence tagged
+`yaml` or `yml` in the body is not an illustration, it is input. Files written by
+this skill keep every token in the frontmatter. The four templates in `assets/`
+carry no body `yaml` fence, and adding one to them would be a regression.
 
 ---
 
@@ -1287,7 +1369,7 @@ findings (the eighth being `token-summary`, which is not a defect).
 Command:
 
 ```
-cd /tmp && npx --yes @google/design.md@0.4.0 lint \
+cd /tmp && npx --yes @google/design.md@0.5.0 lint \
   <SKILL>/examples/fixture-broken.md
 ```
 
@@ -1323,7 +1405,7 @@ Output, verbatim and in emitted order:
     },
     {
       "severity": "warning",
-      "message": "Section 'Typography' appears before 'Colors', which is out of order. Expected order: Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components, Do's and Don'ts",
+      "message": "Section 'Typography' appears before 'Colors', which is out of order. Expected order: Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Motion & Micro-interaction, Voice & Content Strategy, Components, Do's and Don'ts",
       "rule": "section-order"
     },
     {
@@ -1335,7 +1417,7 @@ Output, verbatim and in emitted order:
     {
       "severity": "warning",
       "path": "radii",
-      "message": "\"radii\" looks like a design-token map but is not a recognized schema key (colors, typography, spacing, rounded, components). It will be silently ignored by export commands. Rename it to a supported key or move its values under a recognized section.",
+      "message": "\"radii\" looks like a design-token map but is not a recognized schema key (colors, typography, spacing, rounded, motion, components). It will be silently ignored by export commands. Rename it to a supported key or move its values under a recognized section.",
       "rule": "token-like-ignored"
     },
     {
@@ -1368,7 +1450,7 @@ order and document order do not agree: the three frontmatter defects on lines
 | 5 | `section-order` | 76 `## Typography` before 82 `## Colors` | The one heading inversion. The rule stops after it. |
 | 6 | `unknown-key` | 5: `descriptoin:` | Two letters transposed in `description`; distance 2, so the spell-check fires. Its value is a plain string, so §15 stays quiet. |
 | 7 | `token-like-ignored` | 23–24: `radii: {lg: 12px}` | Token-shaped map under a key the schema does not know. Too far from every schema key for §14, so only this rule fires. |
-| 8 | `unknown-omission` | 6–7: `omitted: [Elevation]` | `Elevation` is not one of `colors typography spacing rounded components`. |
+| 8 | `unknown-omission` | 6–7: `omitted: [Elevation]` | `Elevation` is not one of `colors typography spacing rounded components motion`. |
 
 Four properties of the fixture are deliberate and worth copying into any
 regression fixture you write:
@@ -1389,13 +1471,15 @@ regression fixture you write:
 
 ## 21. Verbatim output: `examples/fixture-clean.md` — the contrast case
 
-The known-good control. Same five token categories, same eight body sections,
-zero defects.
+The known-good control. Same five token categories and same eight body sections
+as the broken fixture, zero defects. Both predate `motion` and the two sections
+added in 0.5.0, and they stay that way on purpose: they show that a file written
+for 0.4.0 still lints with the same counts.
 
 Command:
 
 ```
-cd /tmp && npx --yes @google/design.md@0.4.0 lint \
+cd /tmp && npx --yes @google/design.md@0.5.0 lint \
   <SKILL>/examples/fixture-clean.md
 ```
 
@@ -1459,8 +1543,8 @@ the upstream linter unmodified.
 | *(none)* | Human-readable report per file, plus a `REMEDY` block. |
 | `--strict` | Warnings fail too. Changes the verdict and the exit code, never the findings. |
 | `--json` | Emit upstream JSON instead: verbatim for one file, an object keyed by absolute path for several. |
-| `--version PIN` | Package version to run. Default `0.4.0`. **Takes an argument** — it does not print the wrapper's own version. |
-| `--list-rules` | Print all fourteen (`rule`, `severity`) rows with a remedy each, then exit 0. Runs no linter and needs no network. |
+| `--version PIN` | Package version to run. Default `0.5.0`. **Takes an argument** — it does not print the wrapper's own version. |
+| `--list-rules` | Print all seventeen rows of §1 with a remedy each, then exit 0. Runs no linter and needs no network. |
 
 Several `FILE` arguments are accepted. Paths are expanded and resolved to
 absolute before the CLI call, and duplicates are linted once.
@@ -1493,8 +1577,8 @@ Four transformations, and nothing else:
    `-` there too.
 3. **A `REMEDY` block** — one line per distinct (rule id, remedy text) pair,
    in the order the rows appear above. The remedies are the wrapper's own
-   text, keyed on (`rule`, `severity`), so the two `broken-ref` variants get
-   different advice. The dedup is coarser than the finding list: two
+   text, keyed on (`rule`, `severity`) and, for `broken-ref`, on whether the
+   message is about a file, so each variant gets its own advice. The dedup is coarser than the finding list: two
    `unknown-key` findings naming different keys share one remedy line.
    Verified on a file carrying both `descriptoin` and `colours` — two
    `unknown-key` rows, one `unknown-key` remedy. Count remedies to learn which
@@ -1512,7 +1596,7 @@ $ scripts/lint examples/fixture-broken.md
 stderr, once per run:
 
 ```
-[lint] running npx @google/design.md@0.4.0 — the first call downloads the package and takes about 30 seconds
+[lint] running npx @google/design.md@0.5.0 — the first call downloads the package and takes about 30 seconds
 ```
 
 stdout:
@@ -1523,9 +1607,9 @@ stdout:
   error     broken-ref          components.button-primary            Reference {rounded.xl} does not resolve to any defined token.
   warning   broken-ref          components.button-primary.elevation  'elevation' is not a recognized component sub-token. Valid sub-tokens: backgroundColor, textColor, typography, rounded, padding, size, height, width.
   warning   contrast-ratio      components.button-primary            textColor (#a8b4c0) on backgroundColor (#7a8a99) has contrast ratio 1.68:1, below WCAG AA minimum of 4.5:1.
-  warning   section-order       -                                    Section 'Typography' appears before 'Colors', which is out of order. Expected order: Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components, Do's and Don'ts
+  warning   section-order       -                                    Section 'Typography' appears before 'Colors', which is out of order. Expected order: Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Motion & Micro-interaction, Voice & Content Strategy, Components, Do's and Don'ts
   warning   unknown-key         descriptoin                          Unknown key "descriptoin" — did you mean "description"?
-  warning   token-like-ignored  radii                                "radii" looks like a design-token map but is not a recognized schema key (colors, typography, spacing, rounded, components). It will be silently ignored by export commands. Rename it to a supported key or move its values under a recognized section.
+  warning   token-like-ignored  radii                                "radii" looks like a design-token map but is not a recognized schema key (colors, typography, spacing, rounded, motion, components). It will be silently ignored by export commands. Rename it to a supported key or move its values under a recognized section.
   warning   unknown-omission    omitted                              unknown section name 'Elevation' in omitted key
   info      token-summary       -                                    Design system defines 4 colors, 1 typography scale, 1 rounding level, 1 spacing token, 2 components.
 
@@ -1533,10 +1617,10 @@ stdout:
     broken-ref          Define the token the reference names, or repoint {path.to.token} at a path that exists in the frontmatter.
     broken-ref          Rename the component key to one of backgroundColor, textColor, typography, rounded, padding, size, height, width — or drop it; there is no sub-token for elevation or shadow.
     contrast-ratio      Change one of the two colors until the pair reaches 4.5:1 (aim for 7:1 on body text); the message quotes the measured ratio.
-    section-order       Reorder the body H2s to Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components, Do's and Don'ts — only the first offending pair is reported, so rerun after fixing.
-    unknown-key         Rename the key to the one the message suggests; the schema keys are version, name, description, omitted, colors, typography, rounded, spacing, components.
-    token-like-ignored  Move those values under a recognized section (colors, typography, spacing, rounded, components); export commands ignore the key as written.
-    unknown-omission    Use one of the five valid section names under `omitted`: colors, typography, spacing, rounded, components.
+    section-order       Reorder the body H2s to Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Motion & Micro-interaction, Voice & Content Strategy, Components, Do's and Don'ts — only the first offending pair is reported, so rerun after fixing.
+    unknown-key         Rename the key to the one the message suggests; the schema keys are version, name, description, omitted, colors, typography, rounded, spacing, motion, components.
+    token-like-ignored  Move those values under a recognized section (colors, typography, spacing, rounded, motion, components); export commands ignore the key as written.
+    unknown-omission    Use one of the six valid section names under `omitted`: colors, typography, spacing, rounded, components, motion.
     token-summary       Informational. No action; read the counts back and confirm they match what you meant to define.
 
   FAIL: 1 error, 6 warnings, 1 info
@@ -1576,7 +1660,7 @@ Two files, the first carrying a single `missing-primary` warning:
   info      token-summary    -       Design system defines 2 colors, 1 typography scale, 1 rounding level, 1 spacing token.
 
   REMEDY
-    missing-primary  Add a `primary` key under `colors`, or rename the accent token to `primary`.
+    missing-primary  Add a `primary` key under `colors`, or rename the accent token to `primary`; a grouped `light.primary` counts too.
     token-summary    Informational. No action; read the counts back and confirm they match what you meant to define.
 
   FAIL: 0 errors, 1 warning, 1 info (--strict: warnings fail)
@@ -1634,36 +1718,39 @@ Offline, no npx call, exit 0. Use it to resolve a rule id when the network is
 unavailable:
 
 ```
-Rule ids emitted by @google/design.md@0.4.0 lint. `broken-ref` covers two different defects,
-one per severity. The registry name `omitted-rules` is never printed: it
-emits declared-omission, redundant-omission and unknown-omission instead.
+Rule ids emitted by @google/design.md@0.5.0 lint. `broken-ref` is listed five times: twice for
+token references and three times for `@path` references in the prose. The
+registry name `omitted-rules` is never printed: it emits declared-omission,
+redundant-omission and unknown-omission instead.
 
   broken-ref          error    Define the token the reference names, or repoint {path.to.token} at a path that exists in the frontmatter.
   broken-ref          warning  Rename the component key to one of backgroundColor, textColor, typography, rounded, padding, size, height, width — or drop it; there is no sub-token for elevation or shadow.
-  missing-primary     warning  Add a `primary` key under `colors`, or rename the accent token to `primary`.
+  broken-ref          error    @path: Point the `@path` at a file inside the directory that holds DESIGN.md, written relative to that directory; a leading / or a .. that leaves it is rejected.
+  broken-ref          warning  @path: Correct the file name or the #anchor, or create the file. If the code span is not meant as a file reference, reword it: any `@name.ext` alone in backticks is read as one.
+  broken-ref          info     @path: Informational. Anchors are checked in Markdown and HTML files only; confirm this one by hand.
+  missing-primary     warning  Add a `primary` key under `colors`, or rename the accent token to `primary`; a grouped `light.primary` counts too.
   contrast-ratio      warning  Change one of the two colors until the pair reaches 4.5:1 (aim for 7:1 on body text); the message quotes the measured ratio.
-  orphaned-tokens     warning  Reference the token from a component, or rename it into the MD3 family vocabulary (primary/secondary/tertiary/error/surface/background/outline and their on-, -container, -fixed, -variant forms).
+  orphaned-tokens     warning  Reference the token from a component, or rename it into the MD3 family vocabulary (primary/secondary/tertiary/error/surface/background/outline and their on-, -container, -fixed, -variant forms). A grouped token such as `dark.surface` gets no family exemption: only a reference clears it.
   token-summary       info     Informational. No action; read the counts back and confirm they match what you meant to define.
   missing-sections    info     Define the named section (`spacing` or `rounded`), or declare it under `omitted` with a reason.
   missing-typography  warning  Add at least one `typography` scale; a file that defines colors and no type is half a system.
-  section-order       warning  Reorder the body H2s to Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components, Do's and Don'ts — only the first offending pair is reported, so rerun after fixing.
-  unknown-key         warning  Rename the key to the one the message suggests; the schema keys are version, name, description, omitted, colors, typography, rounded, spacing, components.
-  token-like-ignored  warning  Move those values under a recognized section (colors, typography, spacing, rounded, components); export commands ignore the key as written.
+  section-order       warning  Reorder the body H2s to Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Motion & Micro-interaction, Voice & Content Strategy, Components, Do's and Don'ts — only the first offending pair is reported, so rerun after fixing.
+  unknown-key         warning  Rename the key to the one the message suggests; the schema keys are version, name, description, omitted, colors, typography, rounded, spacing, motion, components.
+  token-like-ignored  warning  Move those values under a recognized section (colors, typography, spacing, rounded, motion, components); export commands ignore the key as written.
   declared-omission   info     Informational. This confirms the section is deliberately unset — this is the intended use of `omitted`.
   redundant-omission  warning  Remove the section from `omitted`, or delete the tokens it still defines; the file currently claims both.
-  unknown-omission    warning  Use one of the five valid section names under `omitted`: colors, typography, spacing, rounded, components.
+  unknown-omission    warning  Use one of the six valid section names under `omitted`: colors, typography, spacing, rounded, components, motion.
 
-A finding with no rule id at all comes from the frontmatter parser, before
-any rule runs (an unparseable or absent YAML block).
+A finding with no rule id comes from one of two places. With a path, it names
+a token value the format does not accept, and the rules still ran. Without a
+path, the YAML is absent, unparseable or defines one key twice, and no rule ran.
 ```
 
 The `contrast-ratio` line in that listing is the **Route 1** remedy and the
 listing does not say so; on Routes 2 and 3 keep the measured hex (§8).
 
-That closing paragraph is the wrapper's own text and it covers only half the
-case. §19.2 is the other half: the model builder also emits rule-less
-findings, at `error` rather than `warning`. Treat a rule-less `error` row as a
-bad token value, not as broken YAML.
+The `@path:` rows and the closing paragraph are the wrapper's own text. §5.1 and
+§19 hold the detail.
 
 ---
 
@@ -1676,8 +1763,10 @@ overstating the evidence.
 
 | Not checked | Consequence |
 | :--- | :--- |
-| Whether all eight body sections are present | Seven sections, or two, lint identically clean (§13). |
-| Any word of the body prose | No rule reads prose; `##` order is the only body property a rule sees. The parser, however, reads body `yaml`/`yml` fences as tokens (§19.3). |
+| Whether all ten body sections are present | Seven sections, or two, lint identically clean (§13). |
+| Any word of the body prose | No rule reads prose. Three things in the body count: the `##` order, inline `@path` references (§5.1) and `yaml`/`yml` fences, which are tokens (§19.3). |
+| Whether a referenced file agrees with the tokens | Only its existence is checked (§5.1). |
+| Whether two themes define the same tokens, or either one is readable | Passes; run `scripts/check-contrast`. |
 | Whether a `fontFamily` string names a real font | `"Helvetica Neue Ultra"` passes. |
 | Whether a font covers the script the product ships in | Cyrillic coverage is not verifiable from a DESIGN.md; check it out of band. |
 | Whether a type scale is modular or arbitrary | `13px 15px 19px 33px` passes. |
@@ -1693,12 +1782,12 @@ overstating the evidence.
 
 | Appears to check | Actually checks |
 | :--- | :--- |
-| References | Only inside `components`; elsewhere a bad reference drops the token silently (§5). |
+| References | `{token}` only inside `components`; elsewhere a bad one drops the token silently (§5). `@path` in prose, existence only (§5.1). |
 | Unknown keys | Only within edit distance 2, or token-shaped (§14, §15). |
 | Section order | Only the first offending pair, only `##` headings (§13). |
 | Contrast | Only intra-component pairs, only AA 4.5:1 (§8). |
-| Orphaned tokens | Never, if `components` is empty (§9.3). |
-| Token values | Colors, `rounded` dimensions and typography properties, loudly (§19.2). A bad `spacing` dimension, a bare unitless number, or any unresolvable reference is dropped in silence (§10). |
+| Orphaned tokens | Never, if `components` is empty (§9.3); always for a grouped or `-dark` name that no component uses (§9.1). |
+| Token values | Colors, `rounded` dimensions, typography and motion properties, loudly (§19.2). A bad `spacing` dimension, a bare unitless number in `spacing` or `rounded`, or any unresolvable reference is dropped in silence (§10). |
 
 `references/anti-slop.md` covers the first table: it turns each unchecked
 property into a detectable signature you can look for by hand. The linter is

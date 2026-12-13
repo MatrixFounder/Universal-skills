@@ -89,7 +89,7 @@ this repository.
 |---|---|---|
 | `docx` (docx-js) | MIT | docx/md2docx.js |
 | `@modelcontextprotocol/server`, `/client`, `/node`, `/express` (MCP TypeScript SDK v2); `zod`; `express`; `typescript`; `tsx` | Apache-2.0 (MCP SDK, `typescript`); MIT (`zod`, `express`, `tsx`) | mcp-builder **test only** — `scripts/tests/check_ts_guide.sh` installs them into a temporary directory from the committed `scripts/tests/fixtures/ts_guide/package-lock.json` to build the TypeScript guide's examples. Not a runtime dependency of the skill; no copy lives in this repository |
-| `@google/design.md` | Apache-2.0 | design-md (`scripts/lint`, `scripts/check-contrast`) — **not installed and not bundled**: the pinned version `@google/design.md@0.4.0` is fetched and run on demand via `npx --yes`, so no copy of it lives in this repository and no `package.json` depends on it |
+| `@google/design.md` | Apache-2.0 | design-md (`scripts/lint`, `scripts/check-contrast`) — **not installed and not bundled**: the pinned version `@google/design.md@0.5.0` is fetched and run on demand via `npx --yes`, so no copy of it lives in this repository and no `package.json` depends on it |
 | `marked` | MIT | docx/md2docx.js, pptx/md2pptx.js |
 | `mammoth` | Apache-2.0 | docx/docx2md.js |
 | `turndown` | MIT | docx/docx2md.js (via the docx-mastered `html2md_core.js`); html (byte-identical replica) |

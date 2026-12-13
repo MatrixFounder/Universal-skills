@@ -79,6 +79,14 @@ spacing:
   xl: 24px
   "2xl": 32px
   "3xl": 48px
+motion:
+  # Two jobs, two speeds: a state change, and a panel that appears.
+  state:
+    duration: 120ms
+    timingFunction: ease-out
+  enter:
+    duration: 240ms
+    timingFunction: ease-out
 components:
   button-primary:
     backgroundColor: "{colors.primary}"
@@ -149,7 +157,7 @@ the radius set are real, internally consistent, and safe to build on. The
 chromatic accent is not: `primary` is a magenta placeholder chosen for maximum
 visual distance from the neutrals so that an unfinished file announces itself.
 
-The five token sections — `colors`, `typography`, `rounded`, `spacing`,
+The six token sections — `colors`, `typography`, `rounded`, `spacing`, `motion`,
 `components` — are all populated, so `omitted` is an empty list. The moment you
 delete a section instead of filling it, declare it here rather than leaving the
 placeholder values in place:
@@ -167,7 +175,7 @@ example that names a section already present in the frontmatter is reported as
 illustrative YAML out of `yaml` fences.
 
 Valid names for `omitted` are exactly `colors`, `typography`, `spacing`,
-`rounded`, `components`. Any other name is reported as `unknown-omission`.
+`rounded`, `motion`, `components`. Any other name is reported as `unknown-omission`.
 
 ## Colors
 
@@ -247,9 +255,9 @@ long measure needs air and headlines do not. `label-sm` sits below that peak at
 20px and slightly positive at 13px, for the same optical reason.
 
 `lineHeight` is unitless throughout: it is a multiplier of the element's own
-font size, which is the behaviour you want when a scale is nested. Note the
-export consequence — `export --format css-tailwind` drops unitless line heights
-and emits no `--leading-*` variable for them.
+font size, which is the behaviour you want when a scale is nested. Export
+`css-tailwind` writes it as given: `--leading-body-md: 1.55`. A bare number is legal
+here and in `fontWeight` only. `letterSpacing: 0` is an error; write `0px`.
 
 ## Layout
 
@@ -325,6 +333,51 @@ The assignment rule is **radius scales with the element, not with the brand**:
 
 Skeleton specifies none of those five elements as components, which is why
 three of the six radii are declared and unreferenced.
+
+## Motion & Micro-interaction
+
+> Replace this section with what moves, how long it takes, and what never moves.
+> Tie every duration to a job, and say what is left under
+> `prefers-reduced-motion`. Disqualified: "subtle, purposeful transitions", and a
+> `motion` token that no sentence here assigns to anything.
+
+Two tokens, two jobs:
+
+- `motion.state` — 120ms. A control changes fill, as when `button-quiet` goes from
+  `surface-container-high` to `surface-container-highest` under a press.
+- `motion.enter` — 240ms, twice as long, because a whole panel arrives and the eye
+  has to find it. It belongs to the overlays named in Shapes: menu, popover, dialog.
+  A panel leaves on `motion.state`; the user has already finished with it.
+
+Nothing else moves. `card` does not lift when the pointer is over it: depth here is
+a surface token, and a card that rises would claim a fourth level.
+
+Under `prefers-reduced-motion: reduce` a panel appears in place with no transition.
+The change of fill stays, because nothing travels.
+
+No component sub-token accepts a `motion` token, so this section is the only link
+between a duration and the thing it times. Of the exports, only `json-tailwind`
+carries the two tokens.
+
+## Voice & Content Strategy
+
+> Replace this section with how the product speaks: the verbs on its controls, how
+> an error is written, which languages it ships in, which words it refuses. Quote
+> real strings. Disqualified: a list of adjectives ("clear, friendly, concise")
+> with no string under it.
+
+Skeleton has no product behind it, so it has no voice. The strings below show the
+shape a rule takes; replace them with the product's own.
+
+- **A button names its action and its object**: `Delete report`. `OK` and `Submit`
+  make the reader look elsewhere for what is about to happen.
+- **An error says what happened, then what to do**: `The file is larger than 20 MB.
+  Choose a smaller one.`
+- **`badge-error` holds one word**: `Failed`. It is 20px tall at `label-sm`, so a
+  second line has nowhere to go.
+
+No interface language is settled. When it is, name it here and size
+`button-primary` from its longest label.
 
 ## Components
 

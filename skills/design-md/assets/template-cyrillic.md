@@ -120,6 +120,13 @@ spacing:
   2xl: 32px
   3xl: 48px
   4xl: 64px
+motion:
+  state:
+    duration: 120ms
+    timingFunction: ease-out
+  panel:
+    duration: 200ms
+    timingFunction: "cubic-bezier(0.2, 0, 0, 1)"
 components:
   button-primary:
     backgroundColor: "{colors.primary}"
@@ -243,12 +250,11 @@ mechanically derived. *JetBrains Mono* carries identifiers, keys, and API payloa
 Three families is the ceiling. Every added family multiplies the verification cost
 above, which is the cost this system is organised around.
 
-**Why `omitted` is absent.** All five machine-readable sections — `colors`,
-`typography`, `rounded`, `spacing`, `components` — are defined here, so there is
-nothing to declare. Listing a section in `omitted` while also defining it produces a
-`redundant-omission` warning. Dark theme, motion, and iconography are described in
-prose below rather than declared as omissions, because `omitted` accepts only the
-five section names and nothing else.
+**Why `omitted` is absent.** All six machine-readable sections — `colors`,
+`typography`, `rounded`, `spacing`, `motion`, `components` — are defined here, so there
+is nothing to declare. Listing a section in `omitted` while also defining it produces a
+`redundant-omission` warning. This system has no dark theme and no icon set. `omitted`
+cannot say so, because it accepts only the six section names, so it is said here.
 
 ## Colors
 
@@ -320,12 +326,11 @@ opposite treatment: the letterforms are wide and need the space between them hel
 its rows must align between a Russian row and an English one; proportional figures
 break that alignment as soon as the locale changes the surrounding string width.
 
-**One export caveat.** `lineHeight` is written unitless here — a multiplier, which is
-the correct CSS practice. `design.md export --format css-tailwind` drops unitless
-line heights and emits no `--leading-*` variable for them. This is not an error and
-not a reason to switch to px; it means the exported Tailwind theme carries sizes and
-weights but not leading, and the leading has to be re-applied in the consuming
-stylesheet.
+**The leading survives export.** `lineHeight` is written unitless here — a multiplier,
+which is the correct CSS practice — and `design.md export --format css-tailwind` writes
+it as given: `--leading-body-md: 1.55`. Check that the consuming stylesheet uses that
+variable. Without it Russian text takes the leading the stylesheet gives Latin, which
+is what this section exists to prevent.
 
 ## Layout
 
@@ -397,6 +402,50 @@ Assignment, and it is exhaustive:
 
 The rule that generates this: radius grows with the size of the thing and drops to
 zero for anything that tiles.
+
+## Motion & Micro-interaction
+
+Two tokens. `motion.state` (120ms) is a control changing fill: the pointer over a
+button, a press, the selected half of `language-switch`. `motion.panel` (200ms) is a
+menu, a modal or a bottom sheet arriving. The same panel leaves on `motion.state`,
+because the operator has already looked away from it.
+
+**The locale switch itself is not animated.** Pressing `РУС` or `ENG` replaces every
+string on the screen in one frame. `Сохранить` and `Save` differ in length by more than
+two to one, so a cross-fade would show two texts of different width on top of each
+other in every control at once. Only the fill of the pressed half changes over
+`motion.state`. Nothing resizes: the controls already have the width of the Russian
+string.
+
+`alert-error` appears at once. It reports a failure, and 200ms of movement before the
+text can be read is 200ms in which the operator goes on typing.
+
+Under `prefers-reduced-motion: reduce` a panel appears in place, and `motion.state`
+stays, because a fill that changes does not travel.
+
+## Voice & Content Strategy
+
+Russian and English are written as two originals. Neither is a word-for-word
+translation of the other, and both say the same thing.
+
+| Situation | Русский | English |
+| :--- | :--- | :--- |
+| Commit a form | `Сохранить` | `Save` |
+| Leave it | `Отменить` | `Cancel` |
+| Positive status | `Оплачено` | `Paid` |
+| Failure, in `alert-error` | `Отчёт не сохранён. Проверьте соединение и повторите.` | `The report was not saved. Check the connection and try again.` |
+| Empty table | `За этот квартал отчётов нет` | `No reports for this quarter` |
+
+- **Buttons take the infinitive in Russian and the imperative in English**:
+  `Сохранить`, never `Сохрани` or `Сохраните`.
+- **The reader is `вы`, in lower case.** `Вы` with a capital is letter-writing
+  etiquette, and it reads as flattery in an interface.
+- **`ё` is printed**: `Отчёт`, `ещё`. Search treats `е` and `ё` as one letter, because
+  operators type the first and expect the second.
+- **Numbers follow the locale**: `1 250,50` in Russian with a no-break space, `1,250.50`
+  in English. Quotation marks do too: `«Мера»` and `“Mera”`.
+- **An error names the fact and the next step.** It does not apologise and carries no
+  exclamation mark in either language.
 
 ## Components
 
@@ -492,7 +541,7 @@ per locale reintroduces exactly the fallback bug this system exists to prevent.
 9. Do not add a `borderColor`, `elevation`, `gap`, or `opacity` sub-token to a
    component. The set is closed at eight names and the linter returns a `broken-ref`
    warning listing them.
-10. Do not translate the eight H2 headings into Russian. The linter matches the
+10. Do not translate the ten H2 headings into Russian. The linter matches the
     literal English strings; `## Цвета` resolves to nothing, is filtered out of the
     section list, and `section-order` stops seeing the section entirely. Body prose
     is bilingual; the headings are not.

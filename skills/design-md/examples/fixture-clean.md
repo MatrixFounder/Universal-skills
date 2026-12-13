@@ -44,10 +44,13 @@ components:
 ## Overview
 
 Test fixture, not a design proposal. This file is the known-good control for the
-`design-md` skill: the smallest DESIGN.md that still exercises every token
-category and every one of the eight canonical body sections.
+`design-md` skill: a small DESIGN.md as it was written for 0.4.0, with the five
+token categories and the eight body sections of that version. It has no `motion`
+tokens, no `## Motion & Micro-interaction` and no `## Voice & Content Strategy` on
+purpose: it proves that a file written before those existed still lints clean. A new
+file carries all ten sections; copy a template for that, not this fixture.
 
-Expected linter result, measured with `@google/design.md@0.4.0`:
+Expected linter result, measured with `@google/design.md@0.5.0`:
 
 - exit code `0`
 - `summary` is exactly `{"errors": 0, "warnings": 0, "infos": 1}`
@@ -75,8 +78,8 @@ non-text token and is not contrast-checked by the linter.
 
 One family, two roles. `body-md` is running text; `label-lg` is the control
 label, distinguished by weight and tracking rather than by a second family.
-`lineHeight` is unitless on purpose — it is a multiplier, and the linter accepts
-it. Note that `export --format css-tailwind` drops unitless `lineHeight`.
+`lineHeight` is unitless on purpose — it is a multiplier, and both the linter and
+`export --format css-tailwind` accept it.
 
 ## Layout
 
@@ -96,9 +99,8 @@ the minimum that shows a radius is a scale and not a constant.
 
 ## Components
 
-`button-primary` and `card`. Between them they reference all five token
-categories, which is what makes `token-summary` report a non-zero count for each
-category.
+`button-primary` and `card`. Between them they reference colors, typography,
+rounded and spacing, so every scale in the file is bound to a component.
 
 ## Do's and Don'ts
 

@@ -9,13 +9,15 @@ mechanically detectable — a file derived from an image.
 
 Three checks, in the order they can fire:
 
-  F3  no-frontmatter    The file carries no YAML frontmatter, so it declares no
-                        machine-readable tokens at all. The format's own words:
-                        "the tokens are the normative values". Prose alone is a
-                        design document, not a design system.
+  F3  no-frontmatter    The file carries no YAML: no frontmatter and no `yaml`
+                        code block. It declares no machine-readable tokens at
+                        all. The format's own words: "the tokens are the
+                        normative values". Prose alone is a design document, not
+                        a design system.
 
-  F1  unsourced-hex     A hex literal in the frontmatter that is not a colour of
-                        the source image. Needs --image.
+  F1  unsourced-hex     A hex literal in that YAML that is not a colour of the
+                        source image. Needs --image. Prose is not read: it may
+                        name a colour the product must not use.
 
   F2  unsourced-type    The source contains no glyph-shaped ink, so no letterform,
                         size or weight can be read from it. `typography` must then
@@ -38,12 +40,15 @@ Exit 0 nothing unsourced, 1 something unsourced, 2 usage or I/O error.
 from __future__ import annotations
 
 import argparse
+import importlib.machinery
+import importlib.util
 import json
 import re
 import struct
 import sys
 import zlib
 from collections import Counter, deque
+from pathlib import Path
 
 # Side of the tile whose modal luminance stands in for the local background. Large
 # enough to contain more paper than ink at normal UI text sizes, small enough that a
@@ -287,9 +292,18 @@ def glyph_verdict(w, h, rgb):
     return ("glyphs" if frac > GLYPH_FRACTION else "redacted"), evidence
 
 
-def frontmatter(text):
-    m = re.match(r"^---\n(.*?)\n---\s*(?:\n|$)", text, re.S)
-    return m.group(1) if m else None
+def yaml_source(text):
+    """Every YAML block the format reads tokens from, as one string, or None.
+
+    The block scan is `check-contrast`'s, so the two checks cannot disagree about
+    what counts as a token source.
+    """
+    path = Path(__file__).resolve().parent.parent / "check-contrast"
+    loader = importlib.machinery.SourceFileLoader("design_md_check_contrast_scan", str(path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    blocks = module.yaml_blocks(text)
+    return "\n".join("\n".join(b) for b in blocks) if blocks else None
 
 
 def declared_omitted(fm):
@@ -321,14 +335,14 @@ def main():
 
     findings = []
     notes = []
-    fm = frontmatter(text)
+    fm = yaml_source(text)
 
     if fm is None:
         findings.append(
             {
                 "rule": "no-frontmatter",
-                "detail": "the file declares no YAML frontmatter, so it carries no "
-                "machine-readable tokens; the format's normative values are the tokens",
+                "detail": "the file has no YAML frontmatter and no `yaml` code block, so it "
+                "carries no machine-readable tokens; the format's normative values are the tokens",
             }
         )
     elif args.image:
@@ -344,7 +358,7 @@ def main():
             findings.append(
                 {
                     "rule": "unsourced-hex",
-                    "detail": f"{hexv} is declared in the frontmatter but is not a colour "
+                    "detail": f"{hexv} is declared in the file's YAML but is not a colour "
                     f"of {args.image}",
                 }
             )

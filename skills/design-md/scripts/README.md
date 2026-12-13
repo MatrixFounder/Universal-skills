@@ -4,11 +4,11 @@ Maintenance and debugging notes for the three tools in this directory. Agent-fac
 usage lives in `../SKILL.md` and `../references/`; this file is for whoever has to
 change the code or explain its output.
 
-Everything below was executed on 2026-08-28, and §§2, 3, 5 and 8 re-executed unchanged
-on 2026-08-29. The `--pair` and `UNCHECKED FILLS` material in §§1, 2, 3, 7 and 8 was
-executed on 2026-08-29 against the current `check-contrast`. All of it against
-`@google/design.md@0.4.0`, Node v24.15.0, Python 3.14.4, macOS (darwin 25.5.0). Quoted
-output is real output.
+Everything below that runs the upstream CLI was executed on 2026-12-13 against
+`@google/design.md@0.5.0`, Node v24.22.1, Python 3.14.8, macOS (darwin 25.6.0). The
+`extract-palette` figures, which depend on no upstream version, date from 2026-08-28 and
+2026-08-29, except the smoke test, which was run again on 2026-12-13. Quoted output is
+real output.
 
 ---
 
@@ -57,9 +57,9 @@ usage: lint [-h] [--json] [--strict] [--version PIN] [--timeout SECONDS]
 | `FILE ...` | none | Paths to DESIGN.md files. Zero files is an input error (exit 2). Repeats are de-duplicated after resolving to absolute paths. |
 | `--json` | off | Emit upstream JSON instead of the report. One file: the upstream document verbatim, with trailing newlines normalised to one. Several files: one object keyed by absolute path. |
 | `--strict` | off | Warnings fail too. Turns the wrapper into a gate. |
-| `--version PIN` | `0.4.0` | The **package version to run**. It takes an argument and does not print the wrapper's own version. `lint --version` alone is a usage error. |
+| `--version PIN` | `0.5.0` | The **package version to run**. It takes an argument and does not print the wrapper's own version. `lint --version` alone is a usage error. |
 | `--timeout SECONDS` | `300` | Wall-clock budget for each `npx lint` call. With several files the bound applies per file, not to the run as a whole. Exceeding it is exit 3, and the file is reported as `not linted`. |
-| `--list-rules` | off | Print every emitted rule id with its default severity and remedy, then exit 0 — 14 rows over 13 distinct ids, see below. Reads no file and makes no network call. |
+| `--list-rules` | off | Print every emitted rule id with its default severity and remedy, then exit 0 — 17 rows over 13 distinct ids, see below. Reads no file and makes no network call. |
 
 `--list-rules` is the fastest way to see the rule-id inventory without a fixture:
 
@@ -67,13 +67,16 @@ usage: lint [-h] [--json] [--strict] [--version PIN] [--timeout SECONDS]
   broken-ref          error    Define the token the reference names, or repoint ...
   broken-ref          warning  Rename the component key to one of backgroundColor, ...
   ...
-A finding with no rule id at all comes from the frontmatter parser, before
-any rule runs (an unparseable or absent YAML block).
+A finding with no rule id comes from one of two places. With a path, it names
+a token value the format does not accept, and the rules still ran. Without a
+path, the YAML is absent, unparseable or defines one key twice, and no rule ran.
 ```
 
 Note the shape: 11 rule *descriptors* upstream, 13 distinct rule *ids* on the wire,
-printed as 14 rows (`references/linter-rules.md` §2 carries the same three numbers).
-`broken-ref` is emitted at two severities for two different defects, and the descriptor
+printed as 17 rows (`references/linter-rules.md` §2 carries the same three numbers).
+`broken-ref` takes five of the rows. It is emitted at two severities, and since 0.5.0 it
+also covers `@file` references in the body, whose three defects need three different
+remedies; `lint` tells them apart by the message. The descriptor
 named `omitted-rules` never prints its own name — it emits `declared-omission`,
 `redundant-omission` and `unknown-omission`. Grepping output for `omitted-rules` finds
 nothing.
@@ -102,19 +105,28 @@ usage: check-contrast [-h] [--json] [--level {aa,aaa,both}] [--min RATIO]
 | `--no-matrix` | off | Omit the wider matrix; print only intended pairs and the typography table. |
 | `--timeout SECONDS` | `300` | Wall-clock budget for the one `npx export` call. |
 | `--self-test` | off | Check the ratio implementation against five known answers and exit. No file, no network. |
-| `--version` | — | Prints `check-contrast 1.0 (upstream @google/design.md@0.4.0)`. |
+| `--version` | — | Prints `check-contrast 1.1 (upstream @google/design.md@0.5.0)`. |
 
-Four things about this script surprise people, so state them when you explain its output.
+Five things about this script surprise people, so state them when you explain its output.
 
 **It reads token values from upstream, not from the YAML.** It runs
-`npx --yes @google/design.md@0.4.0 export <FILE> --format json-tailwind` and reads
+`npx --yes @google/design.md@0.5.0 export <FILE> --format json-tailwind` and reads
 `theme.extend`. That is how `{colors.x}` references get resolved and how `oklch()`,
 `color-mix()` and named colours all arrive as lowercase hex. No colour value is parsed
 here, and there is still no YAML parser in this file: the one thing read from the file
-directly is the *key names* of its `components:` block, by the shallow scan described
+directly is the *key names* of its `components:` blocks, by the shallow scan described
 below, and the colour behind each of those keys still comes from the export. The
 consequence is the `defines no colors` row of §7: a reference that does not resolve is
 dropped silently by `export`, and the script then sees a palette with no colours.
+
+**A grouped palette is checked one theme at a time.** Since 0.5.0 `colors` may nest, and
+the export returns `dark: {surface: …}` as a map. The script flattens it to
+`dark.surface`, splits that name into a theme and a role, and pairs roles inside one
+theme only; a token the theme does not define is taken from the top level.
+`--help`, "grouped tokens and themes", states how a group is recognised as a theme, and
+`--json` lists the themes found under `palette.themes`. This was not optional work:
+version 1.0 with nothing but the pin moved skipped every nested map, and a file whose
+dark text sat at 1.68:1 on its dark surface came back with exit 0.
 
 **The exit code is decided by "intended pairs" only.** Those are the MD3 pairings the
 format's own vocabulary implies — `on-X` on `X`, `on-surface` on every surface role,
@@ -203,16 +215,17 @@ folded into `--strict-decorative` either. A build that must fail on these should
 `assets/template-editorial.md` (`section-rule`) and `examples/example-saas-dashboard.md`
 (`divider`, `divider-section`, `meter-on-time`) name components that render no text.
 
-Because no export format carries components, the `components:` block is read from the
-file itself by a shallow two-level scan of **key names only** — not a YAML parser. It
-reports what it did rather than claiming a count it does not have — of the four possible
+Because no export format carries components, every `components:` block is read from the
+file itself — from the frontmatter and from each fenced `yaml` block in the body, which
+upstream reads as well — by a shallow two-level scan of **key names only**, not a YAML
+parser. It reports what it did rather than claiming a count it does not have — of the four possible
 `SUMMARY` lines, only the first states a count:
 
 | `components.scan_status` | `SUMMARY` line | When |
 | :--- | :--- | :--- |
 | `read` | `N component(s) declared, M with a backgroundColor and no textColor` | the normal path |
-| `absent` | `no components block in the frontmatter` | frontmatter with no `components:` key |
-| `no-frontmatter` | ``no `---` frontmatter to read components from`` | tokens declared in a fenced `yaml` code block instead |
+| `absent` | `no components block in the file's YAML` | YAML is present and has no `components:` key |
+| `no-yaml` | ``no `---` frontmatter and no `yaml` code block to read components from`` | the file declares no tokens at all |
 | `unreadable` | `components block not in a shape this scan reads (flow mapping or tab indentation) — the check did not run` | `components: {a: {…}}`, or tab-indented |
 
 ### 2.3 `extract-palette`
@@ -310,7 +323,7 @@ $ bash skills/design-md/scripts/install.sh
 [install.sh] Pillow: 12.3.0
 [install.sh] smoke test (built-in PNG decoder, host python3): [('#0f1419', 50.0), ('#f5f2ec', 30.0), ('#e2542c', 20.0)] -- OK
 [install.sh] smoke test (Pillow, venv python): [('#0f1419', 50.0), ('#f5f2ec', 30.0), ('#e2542c', 20.0)] -- OK
-[install.sh] node: v24.15.0 (npx will fetch @google/design.md@0.4.0 on demand)
+[install.sh] node: v24.22.1 (npx will fetch @google/design.md@0.5.0 on demand)
 [install.sh] done. Nothing was installed outside .../scripts/.venv.
 ```
 
@@ -365,42 +378,47 @@ built-in path and in C under Pillow. `requirements.txt` records the measured fig
 
 ---
 
-## 5. Why `@google/design.md@0.4.0` is pinned, and how to bump it
+## 5. Why `@google/design.md@0.5.0` is pinned, and how to bump it
 
-Inside `scripts/` the pin is written into four files. Two of them are **executable** —
-they decide which version actually runs; the other two are prose that becomes false the
-moment the executable sites move without them. All four must move in the same commit.
+Inside `scripts/` the pin is written into five files. Two of them are **executable** —
+they decide which version actually runs; the other three are prose that becomes false the
+moment the executable sites move without them. All five must move in the same commit.
 
-| File | Kind | Where, measured by `grep -n '0\.4\.0'` |
+| File | Kind | Where, measured by `grep -n '0\.5\.0'` |
 | :--- | :--- | :--- |
-| `lint` | **executable** | one site: `DEFAULT_VERSION = "0.4.0"`, joined to `PACKAGE = "@google/design.md"` in the `npx` argv. `--version PIN` overrides it per call, so a stale constant here is maskable at the command line. |
-| `check-contrast` | **executable** | two sites: `PKG = "@google/design.md@0.4.0"` and the same string quoted in `run_export`'s docstring. `--version` prints `PKG`, so it moves with the constant. There is no override flag. |
+| `lint` | **executable** | one site: `DEFAULT_VERSION = "0.5.0"`, joined to `PACKAGE = "@google/design.md"` in the `npx` argv. `--version PIN` overrides it per call, so a stale constant here is maskable at the command line. |
+| `check-contrast` | **executable** | two sites: `PKG = "@google/design.md@0.5.0"` and the same string quoted in `run_export`'s docstring. `--version` prints `PKG`, so it moves with the constant. There is no override flag. |
 | `install.sh` | prose | three sites: the header comment and both Node hints. |
+| `tests/test_e2e.sh` | prose | two sites: the header comment and the heading of section 2a. |
 | `README.md` | prose | this file: the provenance line, both wrappers' `--version` rows, the quoted `export` invocation and the quoted error output, the `install.sh` transcript, the offline notes, and this section. Its occurrence count moves with any edit to the file, so count it with the grep below rather than quoting a number from memory. |
 
 `extract-palette` contains no site — it never calls `npx`.
 
-Skill-wide the pin occurs in **thirteen** tracked files: the four above, plus nine
+Skill-wide the pin occurs in **fourteen** tracked files: the five above, plus nine
 outside `scripts/` — `SKILL.md`, `references/anti-slop.md`,
 `references/export-formats.md`, `references/extraction.md`,
 `references/linter-rules.md`, `references/spec-anatomy.md`,
 `assets/template-editorial.md`, `examples/fixture-clean.md` and
 `examples/fixture-broken.md`. `references/export-formats.md` §8.2 ("Every place the pin
-is written") names those same thirteen and records what is written in each; this section
+is written") names those same fourteen and records what is written in each; this section
 is the `scripts/` subset with the per-site detail. The two lists must move together — a
 bump that reconciles one and not the other is the failure both exist to prevent.
 Confirm the roster by grep rather than by memory, from the skill directory, and
 reconcile any file the grep finds that neither list names:
 
 ```bash
-grep -rl '0\.4\.0' . --exclude-dir=.venv | sort    # 13 files today
+grep -rl '0\.5\.0' . --exclude-dir=.venv --exclude-dir=__pycache__ | sort    # 14 files today
 ```
+
+Three more files carry it outside the skill, where that grep does not look:
+`THIRD_PARTY_NOTICES.md`, the root `README.md`, and `.github/workflows/design-md.yml`,
+which has it in a comment and in the npx cache key.
 
 The reason for a pin rather than a floating `@latest` is that the *format* is at
 `version: alpha`:
 
 ```
-$ npx --yes @google/design.md@0.4.0 spec | head -1
+$ npx --yes @google/design.md@0.5.0 spec | head -1
 <!-- Generated from spec.mdx + spec-config.ts | version: alpha -->
 ```
 
@@ -408,8 +426,16 @@ An alpha format can change its schema keys, its rule set, its severities and its
 message wording between releases. `references/linter-rules.md` quotes upstream messages
 verbatim and `assets/*.md` are hand-tuned to lint at zero errors, so a silent bump
 would rot documentation and templates at the same time with no signal. As of
-2026-08-29 the pin also *is* the latest release (`npm view @google/design.md version`
-→ `0.4.0`), so the pin costs nothing today.
+2026-12-13 the pin also *is* the latest release (`npm view @google/design.md version`
+→ `0.5.0`), so the pin costs nothing today.
+
+**Moving the constant is not the bump.** Both wrappers depend on the *shape* of what
+upstream returns, and a changed shape shows up as a pass. 0.5.0 gave three examples:
+nested colours that `check-contrast` skipped in silence; findings that carry a `path` and
+no rule id, which `lint` answered with advice about broken YAML; and `@file` findings
+under `broken-ref`, answered with advice about tokens. The shipped files showed none of
+this, because none of them uses the new features. So before moving the constant, read the
+upstream changes and build one probe file for each new construct.
 
 **Re-verification procedure after a deliberate bump.** Do this before and after, and
 compare. Run it from the repository root; do not `cd /tmp` first, because the paths are
@@ -425,7 +451,7 @@ for path, doc in json.load(sys.stdin).items():
     print("%-28s %s" % (os.path.basename(path), json.dumps(doc["summary"], sort_keys=True)))'
 ```
 
-Baseline at 0.4.0 (2026-08-29) — four templates and `example-saas-dashboard.md` at zero
+Baseline at 0.5.0 (2026-12-13) — four templates and `example-saas-dashboard.md` at zero
 errors and zero warnings, `fixture-broken.md` deliberately failing. Verbatim stdout; the
 `[lint] running npx …` notice goes to stderr and is not part of it:
 
@@ -434,10 +460,14 @@ template-cyrillic.md         {"errors": 0, "infos": 1, "warnings": 0}
 template-editorial.md        {"errors": 0, "infos": 1, "warnings": 0}
 template-product-saas.md     {"errors": 0, "infos": 1, "warnings": 0}
 template-skeleton.md         {"errors": 0, "infos": 1, "warnings": 0}
-example-saas-dashboard.md    {"errors": 0, "infos": 2, "warnings": 0}
+example-saas-dashboard.md    {"errors": 0, "infos": 3, "warnings": 0}
 fixture-broken.md            {"errors": 1, "infos": 1, "warnings": 6}
 fixture-clean.md             {"errors": 0, "infos": 1, "warnings": 0}
 ```
+
+The bump itself moved none of these numbers: 0.4.0 and 0.5.0 gave the same summaries for
+the files as they stood before it. The third info of `example-saas-dashboard.md` is the
+`omitted: motion` entry, added afterwards.
 
 Any movement in those numbers is a real behaviour change and must be reconciled
 against `references/linter-rules.md`, which quotes upstream messages word for word.
@@ -451,9 +481,9 @@ and diff the canonical section list and the schema keys against
 
 Stated plainly, because "it works offline" is only half true.
 
-- `npx --yes @google/design.md@0.4.0 …` reaches `https://registry.npmjs.org` the first
+- `npx --yes @google/design.md@0.5.0 …` reaches `https://registry.npmjs.org` the first
   time it resolves the package, then caches it. `lint` writes a notice to stderr while
-  that happens: `[lint] running npx @google/design.md@0.4.0 — the first call downloads
+  that happens: `[lint] running npx @google/design.md@0.5.0 — the first call downloads
   the package and takes about 30 seconds`.
 - Beyond that one `npx` call per invocation, neither `lint` nor `check-contrast` makes
   any network request of its own.
@@ -472,7 +502,7 @@ $ grep -l "@google/design.md" "$(npm config get cache)"/_npx/*/package.json
 ```
 
 A hit means the package is resolvable offline. Verified: with that cache warm,
-`npm_config_offline=true npx --yes @google/design.md@0.4.0 lint <file>` produces the
+`npm_config_offline=true npx --yes @google/design.md@0.5.0 lint <file>` produces the
 normal JSON.
 
 **Offline with a cold cache.** npm fails with `ENOTCACHED`, and both wrappers surface
@@ -485,7 +515,7 @@ npm error request to https://registry.npmjs.org/@google%2fdesign.md failed: cach
 EXIT=3
 
 $ npm_config_cache=<empty-dir> npm_config_offline=true scripts/check-contrast examples/fixture-clean.md
-check-contrast: error: `@google/design.md@0.4.0 export` exited 1: npm error code ENOTCACHED
+check-contrast: error: `@google/design.md@0.5.0 export` exited 1: npm error code ENOTCACHED
 EXIT=3
 ```
 
@@ -503,6 +533,7 @@ To prime a machine before it goes offline, run any `lint` once with network acce
 | `extract-palette: unsupported format: … looks like JPEG. Without Pillow this script reads PNG only.`, exit 3 | Any non-PNG input on the no-Pillow path. | `bash scripts/install.sh`, or convert to PNG. The message names the sniffed format and prints the exact install command. |
 | `--decoder pillow was requested but Pillow is not importable`, exit 3 | An explicit decoder request that the host cannot satisfy. | Run `install.sh`, or drop the flag and let `auto` fall back. |
 | `lint` reports `warning - - No YAML content found. Expected frontmatter (---) or fenced yaml code blocks.` and still exits 0 | A DESIGN.md with no frontmatter is not an error upstream. It defines no tokens, so no rule can run. | Add a `---` block with at least `name:`. Use `--strict` if a missing block must fail the run — verified to turn that same file into `FAIL: 0 errors, 1 warning, 0 infos` and exit 1. |
+| A file that passed on 0.4.0 fails with `'0' is not a valid dimension. Include a unit (px, rem, or em).` | 0.5.0 rejects a bare number in a `typography` dimension; 0.4.0 dropped it in silence. | Add the unit: `letterSpacing: 0px`. Then read the `token-summary` counts for `spacing` and `rounded`: there a bare number is still dropped, and no finding says so. |
 | `lint` is clean but `check-contrast` exits 3 with `defines no colors — nothing to check` | Colour tokens are `{refs}` that resolve to nothing. `export` drops them silently (`"colors": {}`) and upstream's `broken-ref` rule does **not** fire for an unresolvable reference in the `colors` map — only for one inside `components`. Verified: a file whose colours are all `{palette.*}` refs to a non-existent section lints `PASS: 0 errors, 0 warnings, 1 info`. | Read the `token-summary` info line. It counts what upstream actually resolved; if it omits colours, the refs are dead. Then define the referenced tokens or point the refs at paths that exist. |
 | `check-contrast` exits 1 on a file that `lint` passes | The two tools check different things. `lint` never checks the palette; `check-contrast` contrast-checks no component — it only names the fills nothing can check. A common cause is a functional `outline` token below 3.0:1 against its surface. | Read the `GATED` column to see which row decided the code, then fix the colour. Renaming the token into the `-variant` form also clears the run, because the exemption is triggered by the **name** — but the name is then an unverified claim that the element is purely decorative, and a divider that is the only thing separating two regions is not. The same hexes under the two names give different exit codes. |
 | `check-contrast` prints a component under `UNCHECKED FILLS` and still exits 0 | The component declares a `backgroundColor` and no `textColor`, so nothing can check it: upstream's `contrast-ratio` rule needs both, and this script checks the palette. No ratio exists, so the exit code does not move. | Intended, and not a defect to silence. Declare the `textColor` and re-run, or state in prose that the component renders no text. If a build must fail on it, gate on `components.unchecked_fills` in `--json`; the exit code will not do it for you. |
@@ -576,7 +607,7 @@ each path to absolute before the `npx` call:
 $ skills/design-md/scripts/lint \
     skills/design-md/assets/*.md skills/design-md/examples/*.md
 ...
-TOTAL 7 files: 6 passed, 1 failed — 1 error, 6 warnings, 8 infos
+TOTAL 7 files: 6 passed, 1 failed — 1 error, 6 warnings, 9 infos
 EXIT=1
 ```
 
@@ -619,8 +650,22 @@ Everything in §8 is also asserted mechanically:
 ```
 $ bash skills/design-md/scripts/tests/test_e2e.sh
 ...
-design-md test_e2e: PASS (36 assertions)
+design-md test_e2e: PASS (52 assertions)
 ```
+
+Section 2a holds what is specific to 0.5.0: grouped themes, `motion`, `@file`
+references, and both halves of the bare-number behaviour, the error in `typography` and
+the silence in `spacing`. If a later version starts to report `spacing: 16`, that section
+fails, and the warning in `SKILL.md` can go.
+
+The suite also runs two unit-test files by name, `tests/test_grouped_palette.py` and
+`tests/test_lint_remedies.py`. Neither needs the network:
+
+```
+$ cd skills/design-md/scripts && ./.venv/bin/python -m unittest discover -s tests
+```
+
+That command adds `tests/test_human_channel.py`, which CI does not run.
 
 It builds its own PNG fixtures rather than reading committed ones, so it behaves the
 same inside a packaged `.skill` archive. It is the whole content of the `design-md`
@@ -628,7 +673,7 @@ CI job (`.github/workflows/design-md.yml`); that job is separate from `office-sk
 because this skill replicates nothing and needs neither LibreOffice nor Poppler.
 
 Two properties are deliberate. A missing `npx` **fails** rather than skips — a green
-gate that tested nothing is worse than a red one — and the run fails if fewer than 30
+gate that tested nothing is worse than a red one — and the run fails if fewer than 45
 assertions execute, which catches a suite that silently stopped finding its fixtures.
 
 One assertion is worth knowing about on its own. An accent occupying **0.48%** of a
@@ -647,8 +692,8 @@ family read off the source. This gate closes that opening for image-derived file
 $ skills/design-md/scripts/tests/check-fabrication FILE.md --image /abs/shot.png
 ```
 
-`no-frontmatter` — the file declares no tokens at all. `unsourced-hex` — a frontmatter
-hex that is not a colour of the image. `unsourced-type` — the capture carries no
+`no-frontmatter` — the file declares no tokens at all. `unsourced-hex` — a hex in the
+frontmatter or in a body `yaml` block that is not a colour of the image. `unsourced-type` — the capture carries no
 glyph-shaped ink, so no family, size or weight is readable from it, and `typography`
 is asserted anyway instead of appearing in `omitted`.
 

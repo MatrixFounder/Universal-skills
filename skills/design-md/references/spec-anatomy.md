@@ -1,11 +1,12 @@
 # DESIGN.md — format anatomy
 
 Schema reference for the DESIGN.md format as implemented by
-`@google/design.md@0.4.0`. An agent that has read this file is able to author a
+`@google/design.md@0.5.0`. An agent that has read this file is able to author a
 syntactically correct DESIGN.md without opening upstream sources.
 
 Every behavioural claim below was measured by running the linter on a probe
-file. All quoted output is verbatim.
+file. All quoted output is verbatim. Where a line says that 0.4.0 behaved
+differently, both versions were run on the same file on 2026-12-13.
 
 Companion references: `linter-rules.md` (the rule registry and how to fix each
 finding), `export-formats.md` (`export` / `diff`), `extraction.md` (how to
@@ -14,7 +15,7 @@ decide what goes in the file), `anti-slop.md` (what not to put in it).
 Invocation used throughout:
 
 ```
-cd /tmp && npx --yes @google/design.md@0.4.0 lint <ABSOLUTE-PATH>
+cd /tmp && npx --yes @google/design.md@0.5.0 lint <ABSOLUTE-PATH>
 ```
 
 `cd /tmp` first: a workspace elsewhere shadows the bin name. Measured on this
@@ -36,9 +37,10 @@ tooling is concerned.
 **Part 2 — Markdown body: the rationale.** H2-delimited prose that says what
 the tokens mean, when to reach for which one, and what the system refuses to
 do. This is the authority for anything a human or an agent must *decide*. The
-linter checks the body's section ORDER and nothing else — it never reads a
+linter reads three things in the body: the order of the sections (§8), file
+references in inline code (§3.5) and `yaml` code blocks (§1.1). It never reads a
 word of the prose. Everything the token schema cannot express (elevation,
-borders, gaps, states, motion, grid, voice) lives here or is lost.
+borders, gaps, states, choreography, grid, voice) lives here or is lost.
 
 Both parts are needed. Frontmatter alone produces a token dump that any
 consumer can read and no consumer can apply correctly. Body alone produces a
@@ -50,9 +52,28 @@ Two accepted positions:
 
 - **Frontmatter** — a `---` fence at the very top of the file, closed by a
   second `---`. This is the normal form; use it.
-- **A fenced ```` ```yaml ```` code block** anywhere in the body. Verified: a
-  file whose only YAML is a fenced `yaml` block is parsed and its tokens are
-  counted.
+- **A fenced ```` ```yaml ```` or ```` ```yml ```` code block** in the body. The
+  spec now documents this form: `name` and `version` in the frontmatter, and each
+  token map in a block under its own section. Every block is merged into one token
+  set. Verified: a file whose only YAML is a fenced `yaml` block is parsed and its
+  tokens are counted.
+
+Define each top-level key once. A key that two blocks define stops the run
+before any rule, and the exit code does not show it. Verified on a file with
+`colors` in the frontmatter and again in a body block — exit 0, and `export`
+returns an empty `:root`:
+
+```text
+{
+  "severity": "warning",
+  "message": "Section 'colors' is defined in both frontmatter and code block 1."
+}
+```
+
+So do not paste a YAML example into the body: it becomes part of the tokens. A
+`yaml` block inside a longer fence (four backticks, `markdown`) is safe. The
+spec text calls a repeated key an error that rejects the file; the CLI reports
+this warning instead.
 
 ### 1.2 The unterminated-frontmatter trap
 
@@ -85,9 +106,9 @@ before `## Colors` and no frontmatter produced only the warning above.
 
 ---
 
-## 2. The nine top-level keys
+## 2. The ten top-level keys
 
-`SCHEMA_KEYS`, exhaustive. There are nine and no more.
+`SCHEMA_KEYS`, exhaustive. There are ten and no more; `motion` is new in 0.5.0.
 
 | Key | Type | Linter requires it | Read by |
 | :--- | :--- | :--- | :--- |
@@ -95,10 +116,11 @@ before `## Colors` and no frontmatter produced only the warning above.
 | `name` | string | no | `export --format dtcg`, as `$description` — but only when `description` is absent |
 | `description` | string | no | `export --format dtcg`, as `$description`, in preference to `name`; humans and agents |
 | `omitted` | array of string or of `{section, reason}` | no | `omitted-rules`, `missing-sections`, `missing-typography` |
-| `colors` | map: token name → Color | no | `broken-ref`, `missing-primary`, `contrast-ratio`, `orphaned-tokens`, all exports |
-| `typography` | map: token name → typography object | no | `missing-typography`; every export except `css-vars`, which emits no typography at all |
-| `rounded` | map: token name → Dimension | no | `missing-sections`, all exports |
-| `spacing` | map: token name → Dimension | no | `missing-sections`, all exports |
+| `colors` | map: token name → Color, or groups (§3.4) | no | `broken-ref`, `missing-primary`, `contrast-ratio`, `orphaned-tokens`, all exports |
+| `typography` | map: token name → typography object, or groups | no | `missing-typography`; every export except `css-vars`, which emits no typography at all |
+| `rounded` | map: token name → Dimension, or groups | no | `missing-sections`, all exports |
+| `spacing` | map: token name → Dimension, or groups | no | `missing-sections`, all exports |
+| `motion` | map: token name → motion object (§5.2) | no | `token-summary`; `json-tailwind` only — the other exports drop it |
 | `components` | map: component name → sub-token object | no | `broken-ref`, `contrast-ratio`, `orphaned-tokens` |
 
 ### 2.1 Required versus conventional — state this precisely
@@ -144,7 +166,7 @@ do when a value is unknown:
 
 **When `name` itself has no source.** No supplied product name and a redacted
 logo leave `name` with nothing to hold, and `omitted` is not the escape: it
-takes only the five token-map names (§7.3), so `- name` is rejected. Verified
+takes only the six token-map names (§7.3), so `- name` is rejected. Verified
 on a file declaring `name`, `version` and `description` under `omitted` — one
 warning each:
 
@@ -292,8 +314,25 @@ lints `{"errors": 0, "warnings": 0, "infos": 1}` — the one info is
 as quietly. Use `px` / `rem` / `em` everywhere anyway: the value reaches the
 exporter untouched, and no rule will tell you it is wrong.
 
-**The bare-number trap.** A unitless number in a Dimension slot is *not* an
-error — it is silently dropped. Verified: a file whose only content is
+**A bare number has two different outcomes.** The slot decides which.
+
+*In `typography` it is an error.* `fontSize: 16` and `letterSpacing: 0` both
+exit 1; zero needs a unit too. Verified on a file whose `body-md` declares
+`letterSpacing: 0`:
+
+```text
+{
+  "severity": "error",
+  "path": "typography.body-md.letterSpacing",
+  "message": "'0' is not a valid dimension. Include a unit (px, rem, or em)."
+}
+```
+
+This is new. 0.4.0 dropped the value and reported nothing, so a DESIGN.md that
+was clean there can exit 1 now. Write `0px` or `0em`, or delete the property.
+
+*In `rounded` and `spacing` it is still silent.* The token is dropped and no
+finding names it. Verified: a file whose only content is
 
 ```yaml
 ---
@@ -305,20 +344,23 @@ spacing:
 
 lints with `{"errors": 0, "warnings": 0, "infos": 0}` and **no**
 `token-summary` finding at all, because no token was created. `spacing: {md: 16}`
-looks defined and is not. Write `16px`.
+looks defined and is not. Write `16px`. When some steps carry a unit and others do
+not, the only trace is a `token-summary` count lower than the number of keys you
+wrote.
 
 The one place a unitless number is meaningful is `typography.lineHeight`
-(§5).
+(§5). A motion `duration` or `delay` is not a Dimension; it takes `ms` (§5.2).
 
 ### 3.3 Reference
 
 `{map.token}` — curly braces around a dotted path into the YAML tree. Verified
 behaviour:
 
-- **Two segments.** `{colors.primary}`, `{rounded.md}`, `{spacing.md}`,
-  `{typography.body-md}`. The path names a whole token.
-- **Deeper paths do not resolve.** `{typography.body-md.fontSize}` in a
-  component produced
+- **The path names a whole token.** `{colors.primary}`, `{rounded.md}`,
+  `{spacing.md}`, `{typography.body-md}`, and for a grouped token (§3.4) every
+  segment: `{colors.dark.surface}`, `{typography.sm.headline}`.
+- **A property or a group does not resolve.** `{typography.body-md.fontSize}` and
+  `{colors.light}` in a component each produced an error, such as
   `Reference {typography.body-md.fontSize} does not resolve to any defined token.`
   There is no way to reference one property of a typography token.
 - **Cross-map references resolve.** `rounded: {md: "{spacing.md}"}` with
@@ -343,6 +385,73 @@ behaviour:
 
 That asymmetry matters: a typo in a palette alias fails silently. Read the
 `token-summary` count after every edit and check it against what you wrote.
+
+### 3.4 Token groups
+
+`colors`, `typography`, `rounded` and `spacing` accept nested maps. `motion` and
+`components` do not. The usual use is a light and a dark theme: what the two
+themes share stays at the top level, what differs goes into a group.
+
+```yaml
+colors:
+  primary: "#1B4F9C"
+  on-primary: "#FFFFFF"
+  light:
+    surface: "#FBFCFD"
+    on-surface: "#101418"
+  dark:
+    surface: "#101418"
+    on-surface: "#E3E6EA"
+components:
+  card:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.on-surface}"
+  card-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.on-surface}"
+```
+
+The tokens are named `light.surface` and `dark.surface`, and `token-summary`
+counts each one. Group names are yours; the format reserves none of them and
+attaches no behaviour to `light` or `dark`. What follows from that:
+
+- **A grouped name gets no MD3 exemption.** `surface` is exempt from
+  `orphaned-tokens`, `dark.surface` is not. Once any component exists, every
+  grouped colour that no component references draws a warning. Verified: without
+  `card-dark` above, the file reports two, one per `dark.*` token. Write a `-dark`
+  variant of the components that use the pair. A token no component can carry, such
+  as `dark.outline`, keeps its warning; name it in the hand-back.
+- **`missing-primary` accepts a grouped one.** `light.primary` satisfies it.
+- **Two spellings of one name collide.** `primary-light` next to a group `primary`
+  that holds `light` is an error:
+  `Grouped colors token flattens to 'primary-light', which is already defined.`
+- **In `typography` a map is either a token or a group.** An entry that mixes
+  `fontSize` with nested tokens is an error, and so is an empty one.
+- **No rule compares the two themes.** `scripts/check-contrast` pairs each theme
+  on its own (`--help`, "grouped tokens and themes").
+
+How each export writes a group is in `export-formats.md` §1.2.
+
+### 3.5 File references
+
+Inline code whose whole content is `@<path>` or `@<path>#<fragment>` points at a
+file next to DESIGN.md: `` `@components/button.html` ``,
+`` `@guides/color.md#contrast` ``. The path has no spaces and ends in a file
+extension. Use it for what a token cannot hold, such as reference markup for a
+component.
+
+- The path resolves from the directory of DESIGN.md, also when the reference
+  stands in another file that DESIGN.md points to.
+- The fragment is a heading slug in Markdown, and an element `id` or a
+  `<!-- COMPONENT: name -->` marker in HTML.
+- `broken-ref` checks them: a path that leaves the directory is an error, a
+  missing file or anchor is a warning, a fragment on another file type is an info.
+  Verbatim messages: `linter-rules.md` §5.
+
+Plain text is safe: `@media`, `@font-face` and `@scope/package` have no file
+extension and are ignored, and so is `@google/design.md@0.5.0`. The package name
+without its version is not. `` `@google/design.md` `` ends in `.md`, so it draws a
+"does not exist" warning.
 
 ---
 
@@ -400,16 +509,17 @@ quotes.
 **No exporter carries them.** Verified on exactly the token above: none of
 `css-tailwind`, `json-tailwind`, `dtcg` or `css-vars` emits either property.
 `css-tailwind` returned only `--font-body-md`, `--text-body-md`,
-`--tracking-body-md` and `--font-weight-body-md`. These two properties are for
-the reader of the file and for a consumer that reads the frontmatter itself.
+`--leading-body-md`, `--tracking-body-md` and `--font-weight-body-md`. These two
+properties are for the reader of the file and for a consumer that reads the
+frontmatter itself.
 
-### 5.1 lineHeight — the recommendation and its honest cost
+### 5.1 lineHeight — write it unitless
 
 A **unitless** `lineHeight` is the recommended CSS practice: it is a
 multiplier of the element's own font size, so it survives being inherited by
 text at a different size. `lineHeight: 1.5` on a 16px token means 24px.
 
-**But `export --format css-tailwind` drops it.** Verified on a file containing
+Every export that carries typography carries it. Verified on a file containing
 `lineHeight: 1.6`:
 
 ```text
@@ -418,28 +528,67 @@ text at a different size. `lineHeight: 1.5` on a 16px token means 24px.
   --color-on-primary: #ffffff;
   --font-body-md: "Inter";
   --text-body-md: 16px;
+  --leading-body-md: 1.6;
   --font-weight-body-md: 400;
   --radius-md: 16px;
   --spacing-md: 16px;
 }
 ```
 
-No `--leading-*` variable was emitted. (In that probe `rounded.md` was
-`"{spacing.md}"`, which is why `--radius-md` reads `16px`.) The dropped line
-height is not an error and the linter says nothing about it.
+(In that probe `rounded.md` was `"{spacing.md}"`, which is why `--radius-md`
+reads `16px`.) `json-tailwind` writes `"lineHeight": "1.6"` and `dtcg` writes
+`"lineHeight": 1.6`. `css-vars` emits no typography in any case.
 
-`json-tailwind` and `dtcg` drop a unitless `lineHeight` too, and `css-vars`
-emits no typography in any case — so no export format preserves it. A Dimension
-survives: verified, changing that same probe to `lineHeight: 24px` produced
-`--leading-body-md: 24px` in `css-tailwind`, `"lineHeight": "24px"` in
-`json-tailwind` and `"lineHeight": 24` in `dtcg`. Choose knowingly:
+This is new in 0.5.0. Version 0.4.0 dropped a unitless `lineHeight` from all
+three formats without a word. A file that chose `24px` only to survive an export
+has no reason left to.
 
-- Authoring for humans and agents: unitless. It is the better value.
-- Authoring for a Tailwind v4 round-trip that must carry line height: use a
-  Dimension (`lineHeight: 24px`), and accept that it will not scale with
-  inherited size.
+A Dimension is still accepted. `24px` gives `--leading-body-md: 24px` and
+`"lineHeight": "24px"`, and it will not scale with inherited size. `dtcg` has no
+unit in that slot: it divides by the font size and writes `1.5`. When it cannot
+divide, it omits the property and says so on stderr (`export-formats.md` §2.4).
 
-Do not claim round-trip fidelity for a unitless `lineHeight`.
+A percentage is an error. A unitless number in any other typography property is
+an error too (§3.2).
+
+### 5.2 `motion.<token>` — three properties
+
+| Property | Accepted values |
+| :--- | :--- |
+| `duration` | a whole or decimal number of milliseconds: `120ms` |
+| `delay` | the same |
+| `timingFunction` | `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out`, `steps(...)`, `cubic-bezier(...)` |
+
+```yaml
+motion:
+  state:
+    duration: 120ms
+    timingFunction: ease-out
+  enter:
+    duration: 240ms
+    delay: 40ms
+    timingFunction: "cubic-bezier(0.2, 0, 0, 1)"
+```
+
+Seconds are rejected, and so are a bare number, `step-start` and a named spring.
+Each is an error with exit 1:
+
+```text
+'0.2s' is not a valid ms duration (e.g., 100ms, 250ms).
+'spring' is not a valid timing function (expected linear, ease, ease-in, ease-out, ease-in-out, steps(...), or cubic-bezier(...)).
+```
+
+An unknown property is a warning: `'easing' is not a recognized motion property.
+Valid properties: duration, delay, timingFunction.` Motion takes no groups, so a
+nested map draws the same warning. A token written as a scalar (`fast: 100ms`)
+is dropped without a finding.
+
+What the tokens reach: `token-summary` counts them, and `export --format
+json-tailwind` writes them as `transitionDuration`, `transitionDelay` and
+`transitionTimingFunction`. `css-tailwind`, `css-vars` and `dtcg` drop them in
+silence, `diff` does not report a change to them, and no component sub-token
+accepts one. What moves, and what stays still under `prefers-reduced-motion`,
+belongs in `## Motion & Micro-interaction`.
 
 ---
 
@@ -494,7 +643,8 @@ the section that owns them:
 | border widths, border color roles, dividers | `## Shapes` (or `## Colors` for the role) |
 | gaps between items, grid columns, density, breakpoints | `## Layout` |
 | hover / focus / disabled / pressed behaviour | `## Components` |
-| motion, duration, easing | `## Components` or `## Layout` |
+| which element uses which duration and easing, reduced motion | `## Motion & Micro-interaction`; the values themselves are `motion` tokens (§5.2) |
+| reference markup for a component | a file reference (§3.5) under `## Components` |
 
 A border **color** is carried as a color token (`outline`,
 `outline-variant`) even though no component sub-token consumes it — but see
@@ -509,7 +659,8 @@ Color token names are **not** free in practice. Once `components` is
 non-empty, `orphaned-tokens` warns about every color token that no component
 references and whose family is outside the MD3 baseline set (`primary`,
 `secondary`, `tertiary`, `error`, `surface`, `background`, `outline`). A
-palette named `ink` / `paper` / `warm-grey-300` generates one warning per name.
+palette named `ink` / `paper` / `warm-grey-300` generates one warning per name, and
+so does a theme: `dark.surface` and `surface-dark` both fall outside the set (§3.4).
 Use the MD3 family vocabulary, or reference the token from a component. Full
 mechanism in `linter-rules.md`.
 
@@ -555,16 +706,16 @@ Always write the `reason` when you have one. It is the only place a reader
 learns whether a section is missing because it was unknowable or because it
 was out of scope.
 
-### 7.3 The five valid section names
+### 7.3 The six valid section names
 
 Exhaustive, and they are the **token map** names, not the body section names:
 
 ```
-colors, typography, spacing, rounded, components
+colors, typography, spacing, rounded, components, motion
 ```
 
 Matching is case-insensitive: `- Spacing` is accepted and normalised to
-`omitted.spacing`. Anything outside the five is a warning. Verified — note
+`omitted.spacing`. Anything outside the six is a warning. Verified — note
 that `layout` is a body section, not a token map, so it is invalid here:
 
 ```text
@@ -591,7 +742,12 @@ never appears in output):
 | :--- | :--- | :--- |
 | section named, no tokens defined for it | `declared-omission` | info |
 | section named, tokens ARE defined for it | `redundant-omission` | warning |
-| name outside the five | `unknown-omission` | warning |
+| name outside the six | `unknown-omission` | warning |
+
+`motion` behaves like the rest, except that no rule asks for it: a file without
+motion tokens gets no finding, with or without the declaration. Declare it anyway
+when the source shows no motion, because the reader is then told that nobody
+measured any.
 
 Declaring `spacing` or `rounded` in `omitted` suppresses the
 `missing-sections` info for that section. Declaring `typography` suppresses the
@@ -710,7 +866,7 @@ Do not declare a section you actually populated. Verified message:
 
 ---
 
-## 8. The body: eight sections
+## 8. The body: ten sections
 
 ### 8.1 Canonical order
 
@@ -721,25 +877,34 @@ Typography
 Layout
 Elevation & Depth
 Shapes
+Motion & Micro-interaction
+Voice & Content Strategy
 Components
 Do's and Don'ts
 ```
 
-### 8.2 The three aliases
+`Motion & Micro-interaction` and `Voice & Content Strategy` are new in 0.5.0. A
+file written with the earlier eight sections stays valid.
+
+### 8.2 The five aliases
 
 | Alias | Resolves to |
 | :--- | :--- |
 | `Brand & Style` | `Overview` |
 | `Layout & Spacing` | `Layout` |
 | `Elevation` | `Elevation & Depth` |
+| `Motion` | `Motion & Micro-interaction` |
+| `Motion & Micro-interactions` | `Motion & Micro-interaction` |
 
 Aliases are resolved before the order check, and findings report the
 **canonical** name. Verified: a file with `## Elevation` before
 `## Layout & Spacing` reported
 `Section 'Elevation & Depth' appears before 'Layout', which is out of order.`
 
-There are exactly three aliases. `Palette`, `Type`, `Spacing`, `Motion`,
-`Tokens` and the like are not recognised.
+There are exactly five aliases. `Palette`, `Type`, `Spacing`, `Voice`,
+`Tokens` and the like are not recognised. `## Motion` used to be free text at any
+position. It is now a section: after `## Components` it draws a `section-order`
+warning.
 
 ### 8.3 What the parser sees
 
@@ -756,15 +921,17 @@ an H1 document title is harmless.
 | Claim | True? |
 | :--- | :--- |
 | The linter checks the ORDER of recognised H2s | yes — rule `section-order`, warning |
-| The linter checks that all eight sections are PRESENT | **no. There is no such rule.** |
+| The linter checks that all ten sections are PRESENT | **no. There is no such rule.** |
 | Extra, unrecognised H2s cause a finding | no — they are filtered out and cost nothing |
+| The same H2 twice causes a finding | no — although the spec text calls it an error that rejects the file |
 | Every out-of-order pair is reported | **no — at most one finding per file** |
 
 Presence: the upstream reference example ships seven H2s (no
 `Do's and Don'ts`) and lints with zero errors and zero warnings. Writing all
-eight is a **house rule of this skill**, adopted because each section carries
+ten is a **house rule of this skill**, adopted because each section carries
 knowledge the token schema cannot — not a linter requirement. Do not tell a
-user the linter demanded it.
+user the linter demanded it. Where the source settles nothing for a section, one
+sentence that says so is the whole section.
 
 Extra H2s: verified. A file with `## Changelog` between `## Components` and
 `## Do's and Don'ts` produced zero findings.
@@ -778,7 +945,7 @@ Layout` — only the first inversion was reported:
   "findings": [
     {
       "severity": "warning",
-      "message": "Section 'Typography' appears before 'Colors', which is out of order. Expected order: Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components, Do's and Don'ts",
+      "message": "Section 'Typography' appears before 'Colors', which is out of order. Expected order: Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Motion & Micro-interaction, Voice & Content Strategy, Components, Do's and Don'ts",
       "rule": "section-order"
     }
   ],
@@ -846,6 +1013,18 @@ system uses borders and at what widths, and the shapes that are deliberately
 excluded (fully round buttons, cut corners). A single radius reused everywhere
 is a finding in `anti-slop.md`, not in the linter.
 
+**Motion & Micro-interaction** — what moves and why. Which `motion` token each
+interaction uses (hover, opening a menu, a page change), what must not move at
+all, how elements follow one another, and what replaces the movement under
+`prefers-reduced-motion`. A list of durations is not this section; the tokens
+already give it.
+
+**Voice & Content Strategy** — how the interface speaks. The tone and its
+boundary, the pattern of a button label (verb plus object, or a noun), the shape
+of an error message and what it must tell the reader, capitalisation, number,
+date and unit formats, and the words the product does not use. Quote real strings
+from the source. A tone adjective with no example string is true of any product.
+
 **Components** — everything about a component that the eight sub-tokens cannot
 say. Anatomy and required parts, the state matrix (hover, focus-visible,
 active, disabled, loading), size variants, content rules (label length, icon
@@ -906,6 +1085,10 @@ spacing:
   sm: 8px
   md: 16px
   lg: 24px
+motion:
+  state:
+    duration: 120ms
+    timingFunction: ease-out
 components:
   button-primary:
     backgroundColor: "{colors.primary}"
@@ -922,7 +1105,7 @@ components:
 ---
 ```
 
-Body, eight H2s in canonical order (prose elided here; in a real file each
+Body, ten H2s in canonical order (prose elided here; in a real file each
 section carries the content described in §9):
 
 ```markdown
@@ -932,6 +1115,8 @@ section carries the content described in §9):
 ## Layout
 ## Elevation & Depth
 ## Shapes
+## Motion & Micro-interaction
+## Voice & Content Strategy
 ## Components
 ## Do's and Don'ts
 ```
@@ -943,7 +1128,7 @@ Lint result, verbatim, exit code 0:
   "findings": [
     {
       "severity": "info",
-      "message": "Design system defines 11 colors, 2 typography scales, 3 rounding levels, 4 spacing tokens, 2 components.",
+      "message": "Design system defines 11 colors, 2 typography scales, 3 rounding levels, 4 spacing tokens, 1 motion token, 2 components.",
       "rule": "token-summary"
     }
   ],
@@ -955,7 +1140,7 @@ Lint result, verbatim, exit code 0:
 }
 ```
 
-Why this file is quiet: all five token maps are populated, so `missing-sections`
+Why this file is quiet: all six token maps are populated, so `missing-sections`
 and `missing-typography` stay silent; `primary` exists, so `missing-primary`
 stays silent; every color name sits in an MD3 baseline family or is
 referenced by a component, so `orphaned-tokens` stays silent; both components
@@ -973,16 +1158,21 @@ section would raise `redundant-omission` (§7.4).
 | Missing closing `---` | `No YAML content found.` warning, zero tokens, exit 0 | close the frontmatter fence |
 | Unquoted `#RRGGBB` | **error**: `'null' is not a valid color.` | quote every hex value |
 | Unquoted `{ref}` | parsed as a YAML map; no rule fires at all | quote every reference |
-| Unitless value in a Dimension slot | token silently dropped, no finding | add `px` / `rem` / `em` |
+| Unitless value in `rounded` or `spacing` | token silently dropped, no finding | add `px` / `rem` / `em` |
+| Unitless `fontSize` or `letterSpacing`, `0` included | **error**: `Include a unit (px, rem, or em).` (0.4.0: silence) | add the unit, or delete the property |
+| `duration: 0.2s`, or a bare number | **error**: `is not a valid ms duration` | write milliseconds: `200ms` |
+| `yaml` example pasted into the body | merged into the tokens; a repeated key stops every rule at exit 0 | define each top-level key once (§1.1) |
+| Grouped or `-dark` colour that no component references | warning `orphaned-tokens` per name | add a `-dark` component variant (§3.4) |
+| `@name.ext` alone in inline code | read as a file reference; warning when the file is missing | reword it, or add the version: `@google/design.md@0.5.0` |
 | `pt`, `%`, `vh` under `typography` or `rounded` | **error**: `has an invalid unit` | use `px` / `rem` / `em` |
 | `pt`, `%`, `vh` under `spacing`, or on a component | accepted silently, exported verbatim | use `px` / `rem` / `em`; no rule checks here (§3.2) |
 | Bad reference in `colors`/`spacing`/… | silently dropped, no finding | compare `token-summary` counts to what you wrote |
-| Bad reference in a component | **error** `broken-ref` | fix the path; only 2 segments resolve |
-| `{typography.x.fontSize}` | **error** `broken-ref` | reference whole tokens only |
+| Bad reference in a component | **error** `broken-ref` | fix the path; it must name a whole token |
+| `{typography.x.fontSize}`, `{colors.light}` | **error** `broken-ref` | reference a token, not its property or its group |
 | `elevation` / `borderColor` / `gap` in a component | warning `broken-ref` | move it to the prose body (§6.1) |
 | Poetic color names plus any component | warning `orphaned-tokens` per name | use MD3 families or reference the token |
 | Typographic apostrophe in `Do’s and Don’ts` | heading silently ignored | use ASCII `'` |
 | `#` or `###` for a section heading | invisible to `section-order` | use `##` |
-| `omitted: [layout]` | warning `unknown-omission` | only `colors typography spacing rounded components` |
+| `omitted: [layout]` | warning `unknown-omission` | only `colors typography spacing rounded components motion` |
 | `omitted` naming a populated section | warning `redundant-omission` | remove it, or remove the tokens |
 | One `section-order` finding fixed, file still wrong | only the first pair is reported | lint again after every fix |

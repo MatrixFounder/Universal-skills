@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      # The linter is `npx @google/design.md@0.4.0`, pinned rather than floating:
+      # The linter is `npx @google/design.md@0.5.0`, pinned rather than floating:
       # the format is version `alpha` and upstream is free to change rule output.
       - uses: actions/setup-node@v6
         with:
@@ -44,7 +44,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-npx-design-md-0.4.0
+          key: ${{ runner.os }}-npx-design-md-0.5.0
 
       - name: install.sh
         run: bash skills/design-md/scripts/install.sh
