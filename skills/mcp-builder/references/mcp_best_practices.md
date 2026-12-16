@@ -1,5 +1,7 @@
 # MCP Server Best Practices
 
+> Derived from `skills/mcp-builder/reference/mcp_best_practices.md` in [anthropics/skills](https://github.com/anthropics/skills) (Apache-2.0) and modified in this repository: two lines added, on a backend that does not answer during OAuth and on rate limits and busy refusals, each pointing to [the field notes](./remote_clients_field_notes.md). See the repository's `THIRD_PARTY_NOTICES.md`.
+
 ## Quick Reference
 
 ### Server Naming
@@ -157,6 +159,7 @@ Example pagination response:
 - Use secure OAuth 2.1 with certificates from recognized authorities
 - Validate access tokens before processing requests
 - Only accept tokens specifically intended for your server
+- When the server cannot check a token or rotate a refresh token because the backend does not answer, reply 503 with `Retry-After`, never 401 or `invalid_grant`: clients drop their tokens on those. The exchange of an authorization code is the exception, because a code is used once ([field notes](./remote_clients_field_notes.md#oauth-details-that-clients-depend-on))
 
 **API Keys**:
 - Store API keys in environment variables, never in code
@@ -209,6 +212,7 @@ Provide annotations to help clients understand tool behavior:
 - Provide helpful, specific error messages with suggested next steps
 - Don't expose internal implementation details
 - Clean up resources properly on errors
+- Rate limits: honour the backend's `Retry-After`. Wait only when the wait fits the client's time limit, otherwise return the refusal with the wait in the message. When the refusing cap is one your own deployment runs and its code means only "busy", a remote server may repeat a read after short, jittered waits; never repeat a write that has no idempotency key ([field notes](./remote_clients_field_notes.md#agents-call-tools-in-parallel))
 
 Example error handling:
 ```typescript

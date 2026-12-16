@@ -7,11 +7,13 @@ against GitHub's heading slugs, which is how the files are rendered.
 """
 
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[2]
-LINK = re.compile(r"\[[^\]]*\]\((?!https?://|mailto:)([^)\s]+)\)")
+# A link's text may wrap onto the next line but never spans a blank line, as in Markdown itself.
+LINK = re.compile(r"\[(?:[^\]\n]|\n(?!\n))*\]\((?!https?://|mailto:)([^)\s]+)\)")
 FENCE = re.compile(r"^```")
 
 
@@ -37,15 +39,23 @@ def anchors(path: Path) -> set[str]:
     return found
 
 
-def links(path: Path):
-    in_code = False
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+def prose(text: str) -> str:
+    """The text with every fenced block blanked, line for line, so line numbers stay true."""
+    kept, in_code = [], False
+    for line in text.splitlines():
         if FENCE.match(line):
             in_code = not in_code
-            continue
-        if not in_code:
-            for target in LINK.findall(line):
-                yield number, target
+            kept.append("")
+        else:
+            kept.append("" if in_code else line)
+    return "\n".join(kept)
+
+
+def links(path: Path):
+    """Every relative link outside fenced blocks, a link whose text wraps onto the next line included."""
+    text = prose(path.read_text(encoding="utf-8"))
+    for match in LINK.finditer(text):
+        yield text.count("\n", 0, match.start()) + 1, match.group(1)
 
 
 class RelativeLinksTest(unittest.TestCase):
@@ -61,6 +71,21 @@ class RelativeLinksTest(unittest.TestCase):
                 elif anchor and dest.suffix == ".md" and anchor not in anchors(dest):
                     broken.append(f"{doc.name}:{number}: {target} (no heading with that anchor)")
         self.assertEqual(broken, [], "\n".join(broken))
+
+    def test_a_link_whose_text_wraps_is_found_and_a_fenced_one_is_not(self):
+        with tempfile.TemporaryDirectory() as folder:
+            doc = Path(folder) / "doc.md"
+            doc.write_text(
+                "One line.\n"
+                "See the [field\n"
+                "notes](./missing.md#gone) here.\n"
+                "```\n"
+                "[fenced](./also-missing.md)\n"
+                "```\n"
+                "[plain](./third.md)\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(list(links(doc)), [(2, "./missing.md#gone"), (7, "./third.md")])
 
     def test_slug_matches_github_for_the_headings_we_link(self):
         self.assertEqual(github_slug("v1 → v2 at a Glance"), "v1--v2-at-a-glance")
