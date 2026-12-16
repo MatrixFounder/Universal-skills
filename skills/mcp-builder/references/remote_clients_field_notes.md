@@ -59,9 +59,11 @@ tools that change data. A local stdio server for one developer needs none of it.
 ## Agents call tools in parallel
 
 - **Expect fan-out.** VS Code's Copilot (1.150.0, measured 2026-12-15) read seven results at once and sent a `tools/list`
-  beside every call: fourteen HTTP requests on one connection.
+  beside every call: fourteen HTTP requests on one connection. Codex (0.177.1, the same day) also read results in
+  parallel.
 - **The backend's per-user caps then refuse most of the burst.** A product that allows two heavy reads of one user at
-  once answered five of the seven with 429. The agent saw errors and the advice to wait 30 seconds.
+  once answered five of Copilot's seven with 429, and five of Codex's reads too. The agent saw errors and the advice to
+  wait 30 seconds.
 - **Absorb a busy refusal of a cap you run.** When the cap is yours (an edge in front of the product) and its refusal has
   a code that means only "too many at once" (here `server_busy`), repeat a read (GET) after short waits. Cut each wait at
   random to between half and all of it, so that the refused reads do not come back together. Steps of 0.25 to 4 s, 10 to
@@ -194,7 +196,7 @@ or release. Re-check before relying on any row.
 | Client | Version | Login | Shows the server's question | Notes |
 | --- | --- | --- | --- | --- |
 | VS Code (Copilot) | 1.150.0 | OAuth through the install link | yes, in the chat (2026-07-28) | its documents said no; sends `tools/list` beside each call; read seven results at once |
-| Codex Desktop | 26.1212; CLI 0.177.1, 0.178.0-alpha.5 | OAuth, loopback | no: 2025-11-25 through `initialize` | asks its own approval for writes; goes through the system proxy (above) |
+| Codex Desktop | 26.1212; CLI 0.177.1, 0.178.0-alpha.5 | OAuth, loopback | no: 2025-11-25 through `initialize` | asks its own approval for writes; reads results in parallel; goes through the system proxy (above) |
 | Antigravity | 2.40.1, 2.41.1 | static token in `headers` | yes (2026-07-28) | registers by OAuth but never opens the authorization page; keeps one request open |
 | Claude Code | 2.1.332 | — | 2026-07-28, by its release | not run against this server; its time limits are above |
 | Claude (claude.ai) | — | OAuth, its own return page | by Anthropic's documents | not run: needs an address reachable from the internet on 443; the install link opened its dialog |
