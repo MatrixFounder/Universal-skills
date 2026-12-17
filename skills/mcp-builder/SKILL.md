@@ -2,7 +2,7 @@
 name: mcp-builder
 description: Use when building, extending or migrating an MCP (Model Context Protocol) server for an external API, in Python (MCPServer, FastMCP) or TypeScript (MCP SDK v2/v1), or when designing MCP tools or evaluating a server, even if the user only says "MCP tool" or "connect Claude to X".
 tier: 2
-version: 1.3
+version: 1.4
 license: Apache-2.0
 ---
 
@@ -76,10 +76,11 @@ Agents benefit from concise tool descriptions and the ability to filter/paginate
 Write error messages that guide agents toward a solution with specific suggestions and next steps: the model reads the error text to decide its next call, so "Rate limit exceeded. Wait a minute before retrying" leads to recovery and "Error 429" leads to a guess.
 
 **Remote Servers for Many Users:**
-A remote server that people connect to their own clients meets problems that a local server never does. Read the [field notes](./references/remote_clients_field_notes.md) before the design. Three of them shape it:
+A remote server that people connect to their own clients meets problems that a local server never does. Read the [field notes](./references/remote_clients_field_notes.md) before the design. They are examples from one deployment and are not kept current: for each client that the server must serve (named in the task or agreed with the user), read the client's current documentation and follow its links to the rules that bind the server (how it logs in and registers, its return addresses, how it asks the user, its time limits), then confirm by one run on a test deployment; where a document and a run disagree, the run wins. Treat a note as a lead to check. Four of the notes shape the design:
 - Some clients cannot show the server's own question before a destructive call (a client's approval prompt is a different question), and a stateless server cannot ask clients of the 2025 revisions, so plan a confirmation link that any client can pass on ([asking the user](./references/remote_clients_field_notes.md#asking-the-user-before-a-change)).
 - Agents fan out calls in parallel, so size your own caps for a burst and absorb a busy refusal of a cap you run; other services' refusals go to the agent ([parallel calls](./references/remote_clients_field_notes.md#agents-call-tools-in-parallel)).
 - A person who is not a developer needs one action per client, not a settings file ([connecting a person](./references/remote_clients_field_notes.md#connecting-a-person-who-is-not-a-developer)).
+- The metadata's `client_id_metadata_document_supported: true` is a promise: the clients measured with it (VS Code, Codex, Claude Code) registered by their metadata document (CIMD) as soon as they saw it, and after a refusal at the authorization endpoint none fell back to DCR. Say it only while the server accepts the documents of its clients (a list, a guarded fetch, or both), keep DCR for the clients without CIMD, and let an operator turn it off ([CIMD](./references/remote_clients_field_notes.md#client-id-metadata-documents)).
 
 #### 1.2 Study MCP Protocol Documentation
 
@@ -292,11 +293,12 @@ Load these resources as needed during development:
   - Pagination best practices
   - Transport selection (streamable HTTP vs stdio)
   - Security and error handling standards
-- [🛰️ Remote Servers and Real Clients](./references/remote_clients_field_notes.md) - Field notes for a remote server with users, scopes and destructive tools; a measured client fact carries its version and date, any other names its source:
+- [🛰️ Remote Servers and Real Clients](./references/remote_clients_field_notes.md) - Field notes for a remote server with users, scopes and destructive tools; a measured client fact carries its version and date, any other names its source. They are examples from one deployment, not kept current: read each client's current documentation first:
   - Which clients can show the server's question; a confirmation link for the others
   - Parallel calls, your own caps and busy refusals
   - One-click install links, a token block, the page at the endpoint, the consent page
   - OAuth details clients depend on (registration, `iss`, 503, the refresh window, return addresses); diagnosing a client that does not connect
+  - Client ID Metadata Documents: the flag as a promise, an operator's list and a guarded fetch, the address checks, the consent page's domain line, an example of three clients' documents
 
 ### SDK Documentation (Load During Phase 1/2)
 - **Python SDK (v2)**: Fetch from `https://raw.githubusercontent.com/modelcontextprotocol/python-sdk/main/README.md`; full docs index at `https://py.sdk.modelcontextprotocol.io/llms.txt`

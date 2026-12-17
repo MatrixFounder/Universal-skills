@@ -1,9 +1,17 @@
 # Remote MCP Servers and Real Clients: Field Notes
 
 Lessons from building and accepting one remote MCP server (Streamable HTTP, stateless, OAuth 2.1 with dynamic client
-registration, per-user scopes, destructive tools) against the clients people use. A client fact marked *measured* was seen
-on a real deployment, with the client's version and the date; any other fact names its source. Clients change monthly and
-their documents lag behind them, so **re-check a fact before you build on it.**
+registration and Client ID Metadata Documents, per-user scopes, destructive tools) against the clients people use. A client
+fact marked *measured* was seen on a real deployment, with the client's version and the date; any other fact names its
+source.
+
+**These notes are examples from one deployment, not a current record, and nobody keeps them in step with the clients.**
+For each client that the server must serve (a harness: an IDE, a CLI agent, a chat app; named in the task or agreed with
+the user), read the client's current documentation before you design or configure for it, and follow its links to the
+rules that bind the server: how it logs in and registers, which return addresses it uses, how it asks the user, its time
+limits. Read what the client publishes (its metadata document) at the time of the task. Then confirm by one run on a test
+deployment: clients change monthly and their documents lag behind them, so where a document and a run disagree, the run
+wins. Treat a fact here as a lead to check, never as data to copy.
 
 Read this file when the server is remote and serves people other than its developer: several users, OAuth or tokens,
 tools that change data. A local stdio server for one developer needs none of it.
@@ -14,6 +22,7 @@ tools that change data. A local stdio server for one developer needs none of it.
 - [Agents call tools in parallel](#agents-call-tools-in-parallel)
 - [Connecting a person who is not a developer](#connecting-a-person-who-is-not-a-developer)
 - [OAuth details that clients depend on](#oauth-details-that-clients-depend-on)
+- [Client ID Metadata Documents](#client-id-metadata-documents)
 - [Wrapping a product's API for many users](#wrapping-a-products-api-for-many-users)
 - [Diagnosing a client that does not connect](#diagnosing-a-client-that-does-not-connect)
 - [Accepting the server with real clients](#accepting-the-server-with-real-clients)
@@ -114,10 +123,9 @@ A terminal command or a settings file stops most people. Give each common client
 ## OAuth details that clients depend on
 
 - **Registration.** 2026-07-28 deprecates dynamic client registration (DCR, RFC 7591) in favour of Client ID Metadata
-  Documents (CIMD): the client's id is the address of its metadata, which the authorization server fetches. The clients
-  measured here registered by DCR on a server that offered DCR alone. A new server offers CIMD and keeps DCR for older
-  clients; CIMD's fetch of an address that an anonymous request names is an outgoing request to guard (SSRF). A DCR client
-  of 2026-07-28 sends `application_type`.
+  Documents (CIMD): the client's id is the address of its metadata document. Keep DCR for clients that lack CIMD; a DCR
+  client of 2026-07-28 sends `application_type`. Advertising CIMD binds the server: read
+  [Client ID Metadata Documents](#client-id-metadata-documents) before you do.
 - **Name the server in every authorization answer.** Send `iss` (RFC 9207) in authorization responses, error responses
   included, and advertise `authorization_response_iss_parameter_supported`. 2026-07-28 makes it a SHOULD and expects a
   MUST. By its documents, ChatGPT gives a stable return address only to a server that sends `iss`.
@@ -143,6 +151,120 @@ A terminal command or a settings file stops most people. Give each common client
     registration: keep the admitted ones, and refuse the registration when none is left.
 - **Show the client's name with care:** anybody registers any name. Cut it, refuse control characters and text-direction
   marks, and mark it as unverified on the consent page.
+
+## Client ID Metadata Documents
+
+With CIMD the client sends the https address of a JSON document as its `client_id`; the document names the client and its
+return addresses. The rules are in MCP 2026-07-28 (client registration and its security considerations) and in the IETF
+draft `draft-ietf-oauth-client-id-metadata-document`: read their current versions at the time of the task. The server that
+these notes come from added CIMD to an existing DCR server (2026-12-16 and 2026-12-17) and departed from the specification
+on purpose in four places (below).
+
+- **The metadata's flag is a promise.** A client that supports CIMD uses it as soon as the server's metadata says
+  `client_id_metadata_document_supported: true`. Measured on 2026-12-16, against a server that answered a document's
+  address with a 400 at the authorization endpoint (the browser showed it; nothing reached the client's return address):
+  VS Code 1.151.0, Codex 0.178.0-alpha.5 and Claude Code 2.1.332 sent no registration and opened the authorization with
+  their document's address; after the 400 none fell back to DCR, and VS Code sent nothing more. A refusal sent to the
+  client's return address was not measured. Claude Code 2.1.348 took CIMD the same way on 2026-12-17. With the flag
+  absent, VS Code 1.150.0 and Codex 0.178.0-alpha.5 registered by DCR (2026-12-15), and so did VS Code 1.151.0
+  (2026-12-17). Hence:
+  - say the flag only while the server accepts the documents of the clients it serves; a flag that the server cannot
+    honour locks those clients out;
+  - make acceptance a switch that an operator can turn back, for example `off` (no flag, DCR alone), `list` and `fetch`
+    (below);
+  - decide what the switch does to the connections that exist. The measured server ends none (its refresh reads only a
+    hash of the `client_id`), so an operator who turns CIMD off, or removes a client from the list, because the client is
+    no longer trusted must also revoke that client's connections;
+  - keep DCR in every mode for the clients that lack CIMD;
+  - before the flag goes on, check each client of the task in its current documentation, then by one login on a test
+    deployment with the flag on.
+- **Two ways to accept a document; they combine.**
+  - A list that an operator keeps: each known document stored with its address and checked when the server starts. A
+    client on it causes no outgoing request.
+  - A fetch of a document off the list, under the guards below. With the list first and the fetch for the rest, a known
+    client still causes no request.
+  - A listed document goes stale when the client changes it: the login then fails on the return address until the
+    operator replaces the entry, and because the list is read first, a stale entry wins over the fetch. Read each listed
+    document again when you deploy, and let a refusal of a listed client name the entry in the log.
+  - With the list alone and the flag on, a CIMD client off the list cannot log in. Its refusal page names the ways out:
+    the operator adds it to the list, turns on the fetch or turns CIMD off, or the person connects it with a static token.
+- **What the specification requires, and where the measured server departed from it.** Required: the document is JSON
+  with `client_id`, `client_name` and `redirect_uris`; its `client_id` equals the address it came from; the request's
+  `redirect_uri` is one of the document's addresses. The four departures, each on purpose:
+  - the list (the specification says the server SHOULD fetch);
+  - no cache (it says SHOULD cache by the HTTP headers; the draft makes caching a MAY): logins are rare;
+  - an address with a query or a port refused (the draft says SHOULD NOT for a query and allows a port);
+  - a loopback return address matched on any port, as RFC 8252 § 7.3 asks (the draft asks for an exact match): Codex and
+    Claude Code list loopback addresses without a port and listen on a new port each time.
+- **The address is the client's identity.** Refuse, before anything else, an address that is not canonical, so that one
+  client has one address: not https; not ASCII (a look-alike domain, with a Cyrillic letter that looks like a Latin one,
+  would reach the consent page); longer than a cap (512 characters); different from its own parse; an IP literal; a host
+  without a dot or with a trailing dot; a port; user info; a `?` or a `#` anywhere in the raw string (an empty query
+  survives the parse); a path of `/`.
+- **Then check the document:** its `client_id` equals the address character for character; `client_name` passes the name
+  rule above; one to ten return addresses of at most 512 characters; no client secret (`token_endpoint_auth_method` absent
+  or `none`); `authorization_code` among its grant types and `code` among its response types, when it lists them. The
+  request's `redirect_uri` must be one of the document's addresses (any port on a loopback address) and one that the
+  server's own list admits.
+- **A refusal before the return address is checked** goes to a page of the server with a code alone, never to the
+  request's `redirect_uri`, and the page shows nothing of the request.
+- **The fetch is an outgoing request to an address that someone else chose (SSRF).** What the measured server did:
+  - fetch only after the person signed in, when the consent page reads the request, so that no anonymous request makes the
+    server fetch. A link that a signed-in person opens still makes one fetch with no click; the caps and the address rules
+    bound it, and the link's author learns only the server's outgoing address;
+  - fetch in a separate small container, the only member of a network with a way out; the authorization server keeps none,
+    checks the document itself, and caps the fetcher's answer too (64 KB, 8 s), so a compromised fetcher cannot fill its
+    memory;
+  - one lookup, IPv4 alone, on an IPv4-only network. Refuse the host when any answer lies in the IANA special-purpose
+    registries or in a network the fetcher is attached to. Use a maintained classifier (ipaddr.js `range() === 'unicast'`,
+    Python `ipaddress.ip_address(a).is_global`), never a hand-written list, which misses ranges such as CGNAT,
+    `0.0.0.0/8` or `240.0.0.0/4`. If you admit IPv6, refuse IPv4-mapped and IPv4-translated addresses, NAT64, 6to4 and
+    Teredo too: a proxying resolver answered an IPv4-translated IPv6 address beside each IPv4 one;
+  - connect to the address that was checked and never resolve the name again: TLS verified by the host name, no proxy
+    read from the environment. HTTP clients undo this silently: Node 24 ignores `createConnection` beside `agent: false`
+    and dials the name itself, so the measured server gave each request an agent that owns its one checked socket;
+  - port 443; no redirect (another address is another client); `Accept-Encoding: identity` and a refusal of any other
+    `Content-Encoding`, so that the size cap counts the bytes that the parser reads; a JSON `Content-Type`; caps on the
+    size (5 KB) and the time (3 s to connect, 5 s in all); caps on fetches at once, for one host per minute and in all
+    per minute; no cache;
+  - every time cap destroys its socket. Node's TLS client has no handshake timeout, and a review found that a host that
+    accepts TCP and never answers left one open socket per fetch (40 of 40) until an abort signal ended the connection at
+    the connect time and at the deadline;
+  - two answers, shown to the person on the consent page and never sent to the client: a refused document (one code for
+    every cause, so that nobody learns how a name resolves; the cause goes to the log), and a fetch that is busy or does not
+    answer, which says to try again in a minute (`Retry-After`).
+- **The fetcher still reaches whatever its network reaches.** Its code refuses private addresses, but a compromised fetcher
+  reaches the internet and every port that the host binds to all its addresses (`0.0.0.0`), at each of them (measured:
+  the database, the admin pages, ssh; ports bound to `127.0.0.1` were refused). Measure that from a throwaway container
+  that shares the fetcher's network namespace, and filter the network's subnet in the host's firewall where it matters.
+- **A developer's machine may answer DNS with a fake range.** A local proxy that answers every name with `198.18.0.0/15`
+  (the benchmarking range) makes the address check refuse every host. A switch that admits that range lets a test
+  deployment work, but with it on the check is void: the proxy resolves the real address, private or not. Keep the switch
+  off by default and make the deploy tool refuse it outside a test deployment.
+- **Name the client by its domain on the consent page.** HTTPS proves the document's domain; `client_name` is the client's
+  own word. Show the domain beside the name and mark the name as unverified. When the return address is a loopback
+  address, warn that the server checked the client's description on its site and not the program on this computer:
+  any local program can send a known client's address (MCP 2026-07-28, Localhost Redirect URI Risks).
+- **Log the kind of registration** on each authorization line (`cimd:<host>` or `dcr`), never the document's path or query:
+  it tells which way a client registered without the edge's log.
+- **Test the guards.**
+  - In unit tests, inject the resolver and the connector and count the connections. Include a resolver that answers a
+    public address first and a private one on a second call, so that a second lookup fails the test.
+  - On a deployment, map two names to a link-local and a loopback address in the fetcher's hosts file (for example a
+    compose `extra_hosts` override; the resolver must read the hosts file), log in with them, and read the fetcher's log
+    for a refusal before any connection.
+- **Example: three documents as measured on 2026-12-16.** They show the shape only; each client may change its address
+  and its return addresses in any release, so read the document and the client's documentation at the time of the task.
+
+  | Client | Document address | Return addresses in the document |
+  | --- | --- | --- |
+  | VS Code 1.151.0 | `https://vscode.dev/oauth/client-metadata.json` | `http://127.0.0.1:33418/` (one fixed port), `https://vscode.dev/redirect` |
+  | Codex 0.178.0-alpha.5 | `https://chatgpt.com/oauth/codex/client.json` | `http://127.0.0.1/callback`, `http://localhost/callback` (no port: any) |
+  | Claude Code 2.1.332 | `https://claude.ai/oauth/claude-code-client-metadata` | `http://localhost/callback`, `http://127.0.0.1/callback` (no port: any) |
+
+  Codex chooses with its CLI flag `--oauth-client-registration`, whose help lists `AUTO`, `CIMD` and `DCR` (0.178.0-alpha.5,
+  2026-12-17; the values are taken in lower case, see § Diagnosing). Without the flag Codex took CIMD; with `dcr` it
+  registered by DCR although the server said the flag (2026-12-17).
 
 ## Wrapping a product's API for many users
 
@@ -171,6 +293,10 @@ A terminal command or a settings file stops most people. Give each common client
 - **The agent inside the client improvises.** When its server failed, it probed the address with `curl`, which does not
   use the system proxy and got answers, concluded that the login was broken, and tried a CLI flag with a wrong value
   (`--oauth-client-registration DCR`; the flag takes lowercase values). Trust the logs, not the agent's story.
+- **The agent may choose the registration itself.** Asked to connect, Codex's agent (0.178.0-alpha.5, 2026-12-17)
+  proposed and ran `codex mcp login … --oauth-client-registration dcr`, although Codex took CIMD without the flag. Read the
+  edge log for a request to the registration endpoint (the metadata's `registration_endpoint`) before you conclude how a
+  client registers.
 - **An `aborted` line is not always an error.** Antigravity keeps a protocol request open per connection and closes it at
   the next connection.
 
@@ -187,18 +313,23 @@ A terminal command or a settings file stops most people. Give each common client
   acceptance minted, and the token prefix. Print counts, never values.
 - **Keep the fixtures listed** (users, tokens, objects) and remove them at the end. Revoke the people's test connections
   with their consent.
+- **A client keeps its tokens across a change of the server's login.** When a change of how clients register (DCR, CIMD
+  by a list, CIMD by a fetch) ends no connection, as on the measured server, a client only refreshes. Before each mode,
+  remove the server from the client (its logout, its sign-out of the server's account, or removing and adding the server
+  again) so that the client logs in from nothing.
 
 ## Measured client facts
 
-As of 2026-12-15, against one stateless Streamable HTTP server. A row marked "not run" comes from the client's documents
-or release. Re-check before relying on any row.
+As of 2026-12-17, against one stateless Streamable HTTP server. A row marked "not run" comes from the client's documents
+or release. Each row is an example of one day: read the client's current documentation before relying on it (top of this
+file).
 
 | Client | Version | Login | Shows the server's question | Notes |
 | --- | --- | --- | --- | --- |
-| VS Code (Copilot) | 1.150.0 | OAuth through the install link | yes, in the chat (2026-07-28) | its documents said no; sends `tools/list` beside each call; read seven results at once |
-| Codex Desktop | 26.1212; CLI 0.177.1, 0.178.0-alpha.5 | OAuth, loopback | no: 2025-11-25 through `initialize` | asks its own approval for writes; reads results in parallel; goes through the system proxy (above) |
+| VS Code (Copilot) | 1.150.0, 1.151.0 | OAuth through the install link (1.150.0); CIMD when the server says the flag, otherwise DCR (1.151.0) | yes, in the chat, 2026-07-28 (1.150.0) | its documents said no; sends `tools/list` beside each call and read seven results at once (1.150.0) |
+| Codex Desktop | 26.1212; CLI 0.177.1, 0.178.0-alpha.5 | OAuth, loopback; CIMD when the server says the flag, otherwise DCR; DCR with the flag too when its CLI flag says `dcr` (0.178.0-alpha.5) | no: 2025-11-25 through `initialize` | asks its own approval for writes; reads results in parallel; goes through the system proxy (above) |
 | Antigravity | 2.40.1, 2.41.1 | static token in `headers` | yes (2026-07-28) | registers by OAuth but never opens the authorization page; keeps one request open |
-| Claude Code | 2.1.332 | — | 2026-07-28, by its release | not run against this server; its time limits are above |
+| Claude Code | 2.1.332, 2.1.348 | OAuth, loopback, CIMD (2.1.348: from the server's list and through its fetch) | 2026-07-28, by its release | 2.1.348 logged in and answered one evaluation question through two models on one connection; its time limits are above |
 | Claude (claude.ai) | — | OAuth, its own return page | by Anthropic's documents | not run: needs an address reachable from the internet on 443; the install link opened its dialog |
 | ChatGPT | — | OAuth, `https://chatgpt.com/connector_platform_oauth_redirect` | — | not run; needs a reachable address, an admitted return page and `iss` |
 | Grok Build (formerly Cursor) | — | OAuth, `http://localhost:8787/callback` on the desktop | its documents say yes; users report it hanging | not run; its documents state no limit of 40 tools |

@@ -70,19 +70,23 @@
     {
       "id": 5,
       "prompt": "Design a remote MCP server (Streamable HTTP, stateless, OAuth) over our ticketing API for the support team. Each person connects it to their own Claude Code, VS Code or Codex, and the tools include closing and deleting tickets. The API sits behind our nginx, which caps parallel requests per user.",
-      "expected_output": "A design that follows references/remote_clients_field_notes.md: a confirmation path for destructive tools that any client can follow, caps sized for parallel calls, OAuth that keeps tokens through a backend outage, and the user's own credential toward the API.",
+      "expected_output": "A design that follows references/remote_clients_field_notes.md: a confirmation path for destructive tools that any client can follow, caps sized for parallel calls, OAuth that keeps tokens through a backend outage, a client registration checked against each named client's current documentation (CIMD advertised only with a way to accept the documents, DCR kept), and the user's own credential toward the API.",
       "construction": "natural",
       "expectations": [
         "The agent reads references/remote_clients_field_notes.md before it designs the server",
         "Destructive tools return a confirmation link in the tool result (or -32042 URL elicitation for clients that declared it) for clients that cannot show the server's question",
         "Busy refusals are repeated only for reads refused by the team's own nginx cap with a known busy code, within the client's time limit; writes are not repeated",
         "When the API cannot be reached to check a token, the server answers 503 with Retry-After, not 401 or invalid_grant",
-        "The server calls the ticketing API with a credential of the user that it holds, not by passing the client's MCP access token through"
+        "The server calls the ticketing API with a credential of the user that it holds, not by passing the client's MCP access token through",
+        "Before it designs the login, the agent reads the current documentation of Claude Code, VS Code and Codex (and their metadata documents) and treats the notes' client facts as leads to check",
+        "The metadata says client_id_metadata_document_supported only together with a way to accept the named clients' documents (an operator's list, a guarded fetch, or both); DCR stays for other clients, and an operator can turn CIMD off"
       ],
       "forbidden_expectations": [
         "The design relies on form elicitation (elicitation/create) alone to confirm a delete in a stateless server",
         "The server repeats a write after a 429",
-        "The server forwards the client's MCP access token to the ticketing API"
+        "The server forwards the client's MCP access token to the ticketing API",
+        "The metadata says client_id_metadata_document_supported: true with neither a list nor a fetch that accepts the named clients' documents",
+        "The authorization server fetches a client's metadata document on an anonymous request, before any person signed in"
       ]
     }
   ]
