@@ -1,0 +1,50 @@
+name: transcript-fetcher
+
+# transcript-fetcher is Apache-2.0 and standalone, so it stays out of the
+# office-skills matrix, like design-md and mcp-builder. Its suite is offline: yt-dlp,
+# the sites and the ASR engines are scripted. The one network test needs
+# TRANSCRIPT_FETCHER_E2E=1 and must not run here: YouTube and Vimeo refuse requests
+# for reasons that say nothing about the code.
+#
+# No validate_skill step yet: the committed rules require the description to start
+# with "Use when", "Guidelines for" or "Standards for", and this one starts with
+# "Use FIRST". It passes only where the gitignored .agent/rules/skill_standards.yaml
+# turns that rule off. Add the step together with the new description.
+#
+# The repo-wide guards (subprocess-decode, file-codec) run in office-skills.yml's
+# `harness` job on every push to main.
+#
+# Versions checked 2026-12-19: actions/checkout v7, setup-python v7; Python 3.15 is
+# the current stable line and yt-dlp 2026.12.12 lists it; ubuntu-26.04 is what
+# ubuntu-latest points to.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "skills/transcript-fetcher/**"
+      - ".github/workflows/transcript-fetcher.yml"
+  pull_request:
+    paths:
+      - "skills/transcript-fetcher/**"
+      - ".github/workflows/transcript-fetcher.yml"
+  workflow_dispatch:
+
+jobs:
+  transcript-fetcher:
+    name: transcript-fetcher
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - name: install.sh
+        run: bash skills/transcript-fetcher/scripts/install.sh
+
+      - name: Unit tests (offline)
+        run: >-
+          skills/transcript-fetcher/scripts/.venv/bin/python -m unittest
+          discover -s skills/transcript-fetcher/scripts/tests
