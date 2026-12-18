@@ -9,7 +9,7 @@ description: >-
   lessons, Yandex VH/Strm webinars. Also triggers on расшифровка,
   транскрипт, субтитры.
 tier: 2
-version: 1.4
+version: 1.6
 status: active
 ---
 
@@ -43,6 +43,7 @@ downstream integrator) MUST invoke the **venv interpreter** directly
 - "The transcript has weird `>>` markers, I'll strip them" -> **WRONG**. Those are speaker-turn boundaries. Removing them collapses multi-speaker meetings into a single voice and ruins downstream attribution.
 - "Auto-generated Russian (`ru-orig`) is garbage, I'll prefer `en` instead" -> **WRONG**. `ru-orig` is the actual Russian audio transcribed; `ru` (without `-orig`) is often an English auto-translation back to Russian. `ru-orig` > `ru` > `en`.
 - "This talk is only on a proprietary player, so I'll ASR it" -> **CHECK FOR A MIRROR FIRST**. Conference and webinar recordings are routinely re-published by the same organiser on YouTube with auto-captions, even when the marketing page embeds its own player. Search the organiser's channel for the exact talk title before spending hours of ASR. Real case: a 9-talk Yandex AI Studio Series page embedded a caption-less Yandex VH/Strm player, but all 5 underlying streams were on the official Yandex Cloud YouTube channel with full-coverage `ru-orig` captions — ~7.6 h of ASR avoided. Prefer the mirror for **cost**, not quality: a spot-check on the same talk found the local MacWhisper output was actually *cleaner* than the YouTube captions (no rolling-caption duplication), it just costs hours. ASR is the fallback, not the opening move.
+- "YouTube or Vimeo returned 403 (or yt-dlp said 'no subtitles for the requested languages'), so the IP is blocked / there are no captions / I need the user's cookies" -> **WRONG**. Read `details.reason` in the error: the skill says which it was. An HTTP 403 refuses one request. Do not change the proxy or pass browser cookies because of it, and do not call it an IP block without comparable runs (`references/youtube_diagnostics.md`).
 - "I'll add `ffmpeg` to the **pip** deps just in case" -> **WRONG**. The caption path (WebVTT parsing) is pure Python and needs nothing extra; `ffmpeg` is a soft-optional **external system tool**, never a pip dependency. It IS genuinely required for the X **ASR** path on HLS sources (Broadcasts/Spaces) — yt-dlp uses it to extract a clean audio-only `m4a`, and the skill fails fast (exit 7) when it is absent there — but it is detected at runtime (`install_components.py`), not bundled. Do not pull heavy packages into `requirements.txt`.
 
 ## 2. Capabilities
@@ -114,13 +115,13 @@ downstream integrator) MUST invoke the **venv interpreter** directly
   ./scripts/.venv/bin/python scripts/fetch.py doctor           # human-readable report
   ./scripts/.venv/bin/python scripts/fetch.py doctor --json    # {v, interpreter, in_venv, ready, components, remediation}
   ```
-  Reports the resolved interpreter, in-venv flag, yt-dlp version, ffmpeg, each ASR backend, and cloud opt-in state (key presence only, never the key). `remediation` names a flow-blocking gap for EVERY such gap — yt-dlp missing, ffmpeg missing (it back-stops X Broadcast/Space HLS ASR and whisper/whisper.cpp at runtime even though it is itself optional), or no ASR capability at all (no local backend AND no fully-configured cloud) — but never an individual missing ALTERNATIVE local ASR engine while ASR capability already resolves elsewhere (mw present, another local engine present, or cloud configured); those show only as informational `→` install-hint lines in the human report. A fully-configured cloud backend (`--asr-allow-cloud` + key) genuinely suppresses the no-local-ASR hint — it never appears in `remediation`, and the human report gets one informational note instead of a demand to install a local engine it does not need. Exit `0` when yt-dlp is present (regardless of `remediation`), `7` when it is not.
-- **Single URL**:
+  `Ready` covers this machine's setup only: `doctor` makes no network request, so it does not show whether YouTube answers. Reports the resolved interpreter, in-venv flag, yt-dlp version, ffmpeg, each ASR backend, and cloud opt-in state (key presence only, never the key). `remediation` names a flow-blocking gap for EVERY such gap — yt-dlp missing, ffmpeg missing (it back-stops X Broadcast/Space HLS ASR and whisper/whisper.cpp at runtime even though it is itself optional), or no ASR capability at all (no local backend AND no fully-configured cloud) — but never an individual missing ALTERNATIVE local ASR engine while ASR capability already resolves elsewhere (mw present, another local engine present, or cloud configured); those show only as informational `→` install-hint lines in the human report. A fully-configured cloud backend (`--asr-allow-cloud` + key) genuinely suppresses the no-local-ASR hint — it never appears in `remediation`, and the human report gets one informational note instead of a demand to install a local engine it does not need. Exit `0` when yt-dlp is present (regardless of `remediation`), `7` when it is not.
+- **Single URL** (works from any directory; `cd skills/transcript-fetcher` in the examples below works only from the root of this repository):
   ```bash
-  cd skills/transcript-fetcher
-  ./scripts/.venv/bin/python scripts/fetch.py <URL> --out <path/to/output.txt>
+  SKILL=/path/to/transcript-fetcher   # e.g. ~/.claude/skills/transcript-fetcher
+  "$SKILL/scripts/.venv/bin/python" "$SKILL/scripts/fetch.py" '<URL>' --out '<path/to/output.txt>'
   ```
-  Optional flags: `--lang ru` (default), `--prefer manual|auto` (default `manual`), `--with-description`, `--description-only`, `--cookies-file PATH`, `--json-errors`, `--debug` (stage logging to stderr), `--asr-allow-cloud` (opt-in cloud ASR), `--asr-model <id>`, `--asr-timeout-sec N`, `--max-duration-min N` (X: transcribe only the first N minutes — clips the download when ffmpeg is present, the only case where the download itself is clipped; also clips the media-timeout floor below in that case), `--keep-silence` (X ASR: do NOT strip long silences before transcription — silence removal is ON by default to cut Whisper hallucinated filler on silent lead-in/out), `--auth-map PATH` (per-host cookies), `--cookies-from-browser BROWSER` (X: load cookies from a local browser via yt-dlp), `--concurrent-fragments N` (X: parallel HLS fragment downloads for the media, default 8; `1` = serial; values above 32 are capped at 32; CLI rejects `<= 0` with exit 2; env `TRANSCRIPT_FETCHER_CONCURRENT_FRAGMENTS` non-positive/malformed falls back to 8 — these are three DISTINCT layers, not one shared clamp), `--media-timeout-sec N` (X: per-attempt budget for the media download only, separate from the probe's `--timeout-sec`; default duration-derived `min(21600, max(600, duration*4))`s — capped at 6h, and derived from the `--max-duration-min`-clipped duration when that flag is set AND ffmpeg is present (the only case where the download itself is clipped) — else `1800`s).
+  Keep the URL in quotes: `&` and `?` are shell syntax. Optional flags: `--lang ru` (default), `--prefer manual|auto` (default `manual`; `auto` tries auto-generated tracks first — for videos known to have only those. It changes the order of the ladder and does not help against a 403), `--with-description`, `--description-only`, `--cookies-file PATH`, `--json-errors`, `--debug` (progress to stderr; for YouTube and Vimeo, the proxy map this process uses and one line per attempt: stage, HTTP status, duration), `--asr-allow-cloud` (opt-in cloud ASR), `--asr-model <id>`, `--asr-timeout-sec N`, `--max-duration-min N` (X: transcribe only the first N minutes — clips the download when ffmpeg is present, the only case where the download itself is clipped; also clips the media-timeout floor below in that case), `--keep-silence` (X ASR: do NOT strip long silences before transcription — silence removal is ON by default to cut Whisper hallucinated filler on silent lead-in/out), `--auth-map PATH` (per-host cookies), `--cookies-from-browser BROWSER` (X: load cookies from a local browser via yt-dlp), `--concurrent-fragments N` (X: parallel HLS fragment downloads for the media, default 8; `1` = serial; values above 32 are capped at 32; CLI rejects `<= 0` with exit 2; env `TRANSCRIPT_FETCHER_CONCURRENT_FRAGMENTS` non-positive/malformed falls back to 8 — these are three DISTINCT layers, not one shared clamp), `--media-timeout-sec N` (X: per-attempt budget for the media download only, separate from the probe's `--timeout-sec`; default duration-derived `min(21600, max(600, duration*4))`s — capped at 6h, and derived from the `--max-duration-min`-clipped duration when that flag is set AND ffmpeg is present (the only case where the download itself is clipped) — else `1800`s).
 - **X.com / Twitter** (captions-first, automatic ASR fallback; no mode switch). A Broadcast/Space usually has no captions → ASR via the first available local backend (MacWhisper, etc.):
   ```bash
   cd skills/transcript-fetcher
@@ -145,13 +146,13 @@ downstream integrator) MUST invoke the **venv interpreter** directly
   ```bash
   ./scripts/.venv/bin/python scripts/fetch.py --batch urls.txt --out-dir transcripts/
   ```
-- **Inputs**: A YouTube / Vimeo / Skool-lesson URL (or a file with one URL per line). Empty lines and `#` comments in the batch file are ignored.
+- **Inputs**: A YouTube / Vimeo / Skool-lesson URL (or a file with one URL per line). Empty lines and `#` comments in the batch file are ignored. A `vimeo.com/<id>` link works as is: without cookies it is read through `player.vimeo.com`. Keep the hash of an unlisted video (`vimeo.com/<id>/<hash>`).
 - **Outputs**:
   - `<out>.txt` — clean plain text, UTF-8.
   - `<out>.txt.stat.json` — sidecar with the chosen track, quality flag, plus optional title / uploader / upload_date / duration_sec / embed_source / embed_url metadata.
   - `<out>.description.md` — only when `--with-description` is passed; YAML frontmatter + Markdown body.
   - One JSON stat record per URL on stdout.
-- **Failure semantics**: Non-zero exit. With `--json-errors`, stderr carries a single JSON line `{v, error, code, type, details?}`. Exit codes: `2` usage error (incl. malformed Skool URL, cookies file path missing on disk), `3` no transcript producible (no caption track in the ladder AND — for X — ASR produced nothing / every available backend failed, or the media download timed out — that case is transient/retryable and its remediation names `--concurrent-fragments` / `--media-timeout-sec`), `4` partial batch failure, `5` source-auth error (HTTP 401/403 — private Skool community needs cookies, X protected/suspended/age-gated media, or supplied cookies expired), `6` source rate-limit (HTTP 429), `7` missing dependency (yt-dlp absent, ffmpeg required-but-absent, or **no ASR backend available** for caption-less media — `details.remediation` carries the hint), `1` unexpected. When `details` carries a `remediation` key, it is ALSO printed as a second, plain stderr line (`remediation: <text>`) even WITHOUT `--json-errors` — the remedy is operator-visible either way.
+- **Failure semantics**: Non-zero exit. With `--json-errors`, stderr carries a single JSON line `{v, error, code, type, details?}` (the last line when `--debug` adds progress lines). Exit codes: `2` usage error (incl. malformed Skool URL, cookies file path missing on disk), `3` no transcript producible (no caption track in the ladder AND — for X — ASR produced nothing / every available backend failed, or the media download timed out — that case is transient/retryable and its remediation names `--concurrent-fragments` / `--media-timeout-sec`), `4` partial batch failure, `5` source-auth error (HTTP 401/403 — private Skool community needs cookies, X protected/suspended/age-gated media, supplied cookies expired, YouTube / Vimeo refused every attempt that got an answer or a login is needed, or a Vimeo video has its own password), `6` source rate-limit (HTTP 429, or YouTube's bot check — the ladder stops there), `7` missing dependency (yt-dlp absent, ffmpeg required-but-absent, or **no ASR backend available** for caption-less media — `details.remediation` carries the hint), `1` unexpected. When `details` carries a `remediation` key, it is ALSO printed as a second, plain stderr line (`remediation: <text>`) even WITHOUT `--json-errors` — the remedy is operator-visible either way. A YouTube or Vimeo failure also carries `details.reason` (`no_track`, `empty_track`, `auth`, `sign_in_required`, `password_required`, `rate_limit`, `network`, `timeout`, `unavailable`, `withheld`, `unknown`) and `details.attempts`, one object per yt-dlp call; batch records carry the same `details`. Network failures exit `3`, not a code of their own — check `reason`.
 - **Idempotency**: Re-running overwrites the output file and sidecar. yt-dlp itself caches nothing the skill depends on; behaviour is reproducible given network availability.
 - **Dry-run support**: Not currently exposed as a flag. Inspect the fallback ladder via `_build_ladder` if needed.
 
@@ -217,7 +218,13 @@ Default is `--lang ru --prefer manual`. This tries:
 1. `manual:ru` — user-uploaded Russian subtitles (highest quality).
 2. `auto:ru-orig` — YouTube auto-captions of the original Russian audio (good).
 3. `auto:ru` — YouTube auto-translation TO Russian (often noisy if speech was in another language).
-4. `auto:en` — English auto-captions as last resort (will set `quality_flag = english_auto_translation`).
+4. `auto:en` — English auto-captions as last resort (will set `quality_flag = english_auto_translation`). With `--lang en` the flag is set only if the track is a translation from another language.
+
+A track counts only if it has text: an empty VTT moves on to the next one.
+
+On Vimeo an `auto` step asks for the track Vimeo names `<lang>-x-autogen`
+(speech recognition in the spoken language, not a translation), so the stat
+shows e.g. `chosen_track_lang: en-x-autogen` and no quality flag.
 
 For non-Russian content, pass `--lang en` (or another ISO code). For
 non-Russian languages the `lang-orig` step is skipped — it is a YouTube
@@ -229,11 +236,16 @@ Capture stdout (it carries the JSON stat). Read the stat to confirm
 which track was used:
 
 ```bash
-./scripts/.venv/bin/python scripts/fetch.py \
-    "https://youtu.be/NSVTpCfBMK8" \
+"$SKILL/scripts/.venv/bin/python" "$SKILL/scripts/fetch.py" \
+    'https://youtu.be/NSVTpCfBMK8' \
     --out /tmp/talk.txt
 # stdout: {"source":"youtube","url":"...","chosen_track_kind":"auto","chosen_track_lang":"ru-orig", ...}
 ```
+
+If it fails, run it again with `--json-errors --debug` and act on
+`details.reason` — `references/youtube_diagnostics.md` has the table
+for YouTube and Vimeo, how to see which proxy the process uses (macOS settings and the process
+can differ), and what it takes to call something an IP block.
 
 ### Step 5: Inspect quality
 
@@ -292,8 +304,8 @@ See `examples/`:
 ## 11. Resources
 
 - `scripts/fetch.py` — CLI entry point.
-- `scripts/sources/youtube.py` — YouTube adapter (yt-dlp orchestration + fallback ladder + description path).
-- `scripts/sources/vimeo.py` — minimal Vimeo adapter (yt-dlp).
+- `scripts/sources/youtube.py` — YouTube adapter and the ladder it shares with Vimeo (yt-dlp orchestration, per-attempt failure records, description path; per-source wording is a `YtDlpSource` profile).
+- `scripts/sources/vimeo.py` — Vimeo adapter: URL ids, player address, track names and the `VIMEO` profile for the shared ladder.
 - `scripts/sources/x.py` — X.com / Twitter adapter (captions-first → ASR; the `XTranscriptProvider`).
 - `scripts/sources/_ytdlp_media.py` — shared yt-dlp plumbing (metadata probe, caption inspection, audio-minimal download, failure classifier) reused by X and any future yt-dlp source.
 - `scripts/sources/_log.py` — debug-only stage logger (stderr, gated on `--debug`).
@@ -318,6 +330,7 @@ See `examples/`:
 - `scripts/tests/_sanitize_fixture.py` — utility for scrubbing PII from Skool HTML snapshots before they become fixtures.
 - `references/youtube_caption_format.md` — what `>>`, `&gt;`, rolling captions, and `ru-orig` actually mean.
 - `references/fallback_policy.md` — the language ladder and why it is in this order.
+- `references/youtube_diagnostics.md` — what to do when a YouTube or Vimeo fetch fails: reasons, proxy check, IP-block evidence.
 - `references/supported_sources.md` — current and planned source slots.
 - `references/skool_adapter.md` — Skool auth flow, schema notes, embed delegation rules.
 - `references/description_metadata.md` — `.description.md` format for YouTube and Skool.

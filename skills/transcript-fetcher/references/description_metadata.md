@@ -29,6 +29,8 @@ like_count: 678
 ```
 
 Source set to `vimeo` for Vimeo videos, otherwise identical schema.
+Without cookies Vimeo is read through the player page: title, uploader and
+duration are there, the description text and the upload date are not.
 `view_count` / `like_count` are omitted when yt-dlp can't fetch them
 (e.g. private-but-accessible-via-cookies videos sometimes hide counts).
 

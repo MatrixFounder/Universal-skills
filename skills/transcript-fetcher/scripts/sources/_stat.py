@@ -82,19 +82,61 @@ class TranscriptFetchError(RuntimeError):
     that ``fetch.py`` surfaces in both the single-URL and batch JSON error
     envelopes. Backward-compatible — every existing ``TranscriptFetchError("msg")``
     call site keeps working unchanged; ``remediation`` defaults to ``None``.
+
+    ``details`` (optional) is a JSON-serialisable dict merged into the CLI's
+    error envelope ``details`` — the YouTube and Vimeo adapters put ``reason`` and the
+    per-attempt ``attempts`` list there, so a 403 or a DNS failure is not
+    reduced to "no caption track".
     """
 
-    def __init__(self, message: str, *, remediation: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        remediation: Optional[str] = None,
+        details: Optional[dict] = None,
+    ) -> None:
         super().__init__(message)
         self.remediation = remediation
+        self.details = details
 
 
 class SourceAuthError(RuntimeError):
-    """Raised when a source requires auth that was missing or rejected."""
+    """Raised when a source requires auth that was missing or rejected.
+
+    ``remediation`` / ``details`` are optional and behave as on
+    :class:`TranscriptFetchError`; ``SourceAuthError("msg")`` still works.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        remediation: Optional[str] = None,
+        details: Optional[dict] = None,
+    ) -> None:
+        super().__init__(message)
+        self.remediation = remediation
+        self.details = details
 
 
 class SourceRateLimitError(RuntimeError):
-    """Raised when a source returns an HTTP 429 / explicit throttle."""
+    """Raised when a source returns an HTTP 429 / explicit throttle.
+
+    ``remediation`` / ``details`` are optional and behave as on
+    :class:`TranscriptFetchError`; ``SourceRateLimitError("msg")`` still works.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        remediation: Optional[str] = None,
+        details: Optional[dict] = None,
+    ) -> None:
+        super().__init__(message)
+        self.remediation = remediation
+        self.details = details
 
 
 class MissingDependencyError(RuntimeError):

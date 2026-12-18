@@ -508,6 +508,17 @@ class TestClassifyFailureTransient(unittest.TestCase):
             ytm.classify_failure("ERROR: This broadcast is unavailable"), "hard"
         )
 
+    def test_base_phrases_shared_with_youtube(self) -> None:
+        for line, bucket in (
+            ("ERROR: Video unavailable", "hard"),
+            ("ERROR: This is a private video", "hard"),
+            ("ERROR: Sign in to confirm you're not a bot", "rate"),
+            ("ERROR: random thing", None),
+            ("", None),
+        ):
+            with self.subTest(line):
+                self.assertEqual(ytm.classify_failure(line), bucket)
+
     def test_mid_string_embedded_phrase_from_server_text_not_transient(self) -> None:
         # INFO-2 lock: the sentinel is matched via startswith, not substring.
         # A server-influenced free-text stderr that happens to CONTAIN the

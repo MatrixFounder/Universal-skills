@@ -231,10 +231,10 @@ for X, `<lesson-id>.txt` for Skool. Exit code `4` if any URL failed;
 | `0` | Success. |
 | `1` | Unexpected error (uncategorized exception). |
 | `2` | Usage error (bad flag combo, malformed URL, cookies file missing on disk, Skool URL not a lesson). |
-| `3` | `TranscriptFetchError` — no transcript producible: no caption track in the fallback ladder; for X also ASR produced nothing / every available backend failed, or the media (audio) download timed out — the timeout case is transient/retryable: re-run with `--concurrent-fragments` / `--media-timeout-sec` (the error's own `remediation:` line says so). |
+| `3` | `TranscriptFetchError` — no transcript producible: no caption track in the fallback ladder; for X also ASR produced nothing / every available backend failed, or the media (audio) download timed out — the timeout case is transient/retryable: re-run with `--concurrent-fragments` / `--media-timeout-sec` (the error's own `remediation:` line says so). For YouTube and Vimeo, `details.reason` separates "no such track" from a network failure or a timeout. |
 | `4` | Batch mode: at least one URL failed (partial success). |
-| `5` | `SourceAuthError` — source returned HTTP 401/403 (private Skool needs cookies; X protected/suspended/age-gated; cookies expired). |
-| `6` | `SourceRateLimitError` — source returned HTTP 429. |
+| `5` | `SourceAuthError` — source returned HTTP 401/403 (private Skool needs cookies; X protected/suspended/age-gated; cookies expired; YouTube / Vimeo refused every attempt that got an answer, or a login is needed; a Vimeo video has its own password). |
+| `6` | `SourceRateLimitError` — source returned HTTP 429, or YouTube showed its bot check. |
 | `7` | `MissingDependencyError` — a required tool is absent: yt-dlp, ffmpeg (when required), or **no ASR backend** for caption-less X media. `details.remediation` carries the fix. |
 
 ---
@@ -253,6 +253,8 @@ for X, `<lesson-id>.txt` for Skool. Exit code `4` if any URL failed;
 Step 4 raises `quality_flag = "english_auto_translation"` in the stat
 sidecar — surface this to the user before passing the transcript to a
 downstream summarizer. Idioms, names, and jargon are usually mangled.
+With `--lang en` the flag is set only when the English track is a
+translation from another language.
 
 For non-Russian content (`--lang <other>`), the `<lang>-orig` step is
 skipped (YouTube quirk meaningful mainly for non-English speech going
@@ -262,9 +264,15 @@ through their auto-translation).
 
 Vimeo has no `<lang>-orig` quirk; the ladder is the user's `--lang` /
 `--prefer` choice with `("auto", "en")` always appended as the
-last-ditch fallback. Vimeo auto-captions are far rarer than on
-YouTube — expect `TranscriptFetchError` for many videos and use
-`--with-description` to at least save the metadata.
+last-ditch fallback. Many videos have no captions at all: expect exit
+`3` and use `--description-only` to save at least the metadata.
+
+- Without `--cookies-file` a `vimeo.com/<id>` link is read through
+  `player.vimeo.com`: yt-dlp refuses the plain page without a login. The
+  player page has no description text and no upload date.
+- For an unlisted video pass the full link, `vimeo.com/<id>/<hash>`.
+- `auto:<lang>` means the track Vimeo names `<lang>-x-autogen`. It is
+  in the spoken language, so for a Spanish video pass `--lang es`.
 
 ### X / Twitter (captions-first → ASR)
 
@@ -492,25 +500,34 @@ human review without re-decoding the stat JSON.
 
 Means every step of the fallback ladder failed (YouTube/Vimeo path) or
 the Skool lesson has neither a transcript field nor a delegatable
-embed. The `notes` field of the (would-be) stat record carries
-per-step diagnostics. Common causes:
+embed.
+
+For YouTube and Vimeo, this message means the track list was read and
+the languages are not in it. Refusals, rate limits and network failures
+have their own messages — see "YouTube and Vimeo: which failure was it"
+below. Note fragments:
 
 | Note fragment | Cause | Fix |
 |---|---|---|
-| `rate-limit (http error 429)` | yt-dlp hit YouTube/Vimeo's anti-bot rate limit. | Wait 5–10 min, re-run. For batch, reduce concurrency. |
-| `rate-limit (sign in to confirm you're not a bot)` | YouTube wants a logged-in cookie jar. | Pass `--cookies-file <Netscape cookies.txt>`. |
-| `hard-failure (video unavailable)` | Video deleted, geoblocked, or region-restricted. | Confirm in a browser; no remedy from this skill. |
-| `hard-failure (private video)` | Private upload. | Owner must make it public/unlisted; or pass cookies if you have access. |
 | `no subtitle returned for X:Y` | The track simply doesn't exist for that language. | Try `--lang en` or `--prefer auto`. |
 | `embed_source_unsupported` | Skool lesson embeds Loom / Wistia / native MP4. | No remedy; combine with `--with-description` for at least the lesson description. |
 | `no_transcript_field` | Skool lesson has no video and no author-supplied transcript. | Combine with `--with-description` for the lesson description. |
+
+### YouTube and Vimeo: which failure was it
+
+Re-run with `--json-errors --debug` and read `details.reason`. The table
+of reasons, how to see which proxy the process really uses, and what it
+takes to call a 403 an IP block are in
+[`references/youtube_diagnostics.md`](../../skills/transcript-fetcher/references/youtube_diagnostics.md).
+Short version: an HTTP 403 refuses one request. Retry later; do not
+change the proxy or pass browser cookies because of it.
 
 ### `SourceAuthError` (exit code 5)
 
 Source returned HTTP 401 or 403. For Skool, the lesson belongs to a
 private / paid community — pass `--cookies-file PATH` to a Netscape
 cookies.txt with an authenticated browser session. For YouTube/Vimeo,
-cookies fix age-gated and unlisted videos.
+cookies help only when `details.reason` is `sign_in_required`.
 
 If the error persists with cookies supplied: the cookies expired (most
 browsers rotate session tokens every few days). Re-export.
@@ -634,7 +651,7 @@ serve a large body).
 - [SKILL.md](../../skills/transcript-fetcher/SKILL.md) — orchestration contract, anti-rationalization rules.
 - [scripts/fetch.py](../../skills/transcript-fetcher/scripts/fetch.py) — CLI entry point.
 - [scripts/sources/youtube.py](../../skills/transcript-fetcher/scripts/sources/youtube.py) — yt-dlp adapter, fallback ladder, snapshot-aware VTT discovery, info-json piggy-back.
-- [scripts/sources/vimeo.py](../../skills/transcript-fetcher/scripts/sources/vimeo.py) — minimal Vimeo adapter (shares helpers with YouTube).
+- [scripts/sources/vimeo.py](../../skills/transcript-fetcher/scripts/sources/vimeo.py) — Vimeo adapter (the YouTube ladder with a Vimeo profile).
 - [scripts/sources/skool.py](../../skills/transcript-fetcher/scripts/sources/skool.py) — Skool lesson adapter (HTML scrape + ProseMirror render + embed delegation).
 - [scripts/sources/_vtt_to_text.py](../../skills/transcript-fetcher/scripts/sources/_vtt_to_text.py) — pure-Python WebVTT cleaner.
 - [scripts/sources/_captions.py](../../skills/transcript-fetcher/scripts/sources/_captions.py) — multi-format caption → text (SRT/TTML/DFXP build on the VTT cleaner; TTML XXE guard).

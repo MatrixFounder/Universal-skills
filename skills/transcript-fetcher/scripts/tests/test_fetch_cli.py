@@ -543,5 +543,170 @@ class TestBatchMode(unittest.TestCase):
         self.assertEqual(rc, 4)
 
 
+class TestYoutubeFailureEnvelopes(unittest.TestCase):
+    """YouTube failures through the whole CLI: exit code, JSON, batch records.
+
+    yt-dlp is scripted (`_fake_ytdlp`); everything above it is real.
+    """
+
+    URL = "https://youtu.be/NSVTpCfBMK8"
+
+    def _main(self, argv, *steps):
+        from sources import youtube as yt
+        from _fake_ytdlp import fake_ytdlp
+
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(yt, "run_in_process_group", side_effect=fake_ytdlp(*steps)), \
+             mock.patch.object(yt.time, "sleep"), \
+             mock.patch.object(fetch._auth, "resolve_cookies_file", return_value=None), \
+             mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err):
+            rc = fetch.main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def _single(self, *steps, extra=()):
+        with tempfile.TemporaryDirectory() as d:
+            return self._main(
+                [self.URL, "--out", str(Path(d) / "o.txt"), "--json-errors", *extra], *steps
+            )
+
+    def test_refusal_is_exit_5_with_attempts(self) -> None:
+        from _fake_ytdlp import NO_SUBS, WARN_403, WARN_IMAGES
+
+        rc, _, err = self._single({"out": NO_SUBS, "err": WARN_403 + "\n" + WARN_IMAGES})
+        self.assertEqual(rc, 5)
+        env = json.loads(err)
+        self.assertEqual(env["type"], "SourceAuthError")
+        self.assertEqual(env["details"]["url"], self.URL)
+        self.assertEqual(env["details"]["reason"], "auth")
+        self.assertEqual([a["http_status"] for a in env["details"]["attempts"]], [403] * 4)
+        self.assertIn("remediation", env["details"])
+
+    def test_lang_en_asks_for_each_track_once(self) -> None:
+        from _fake_ytdlp import NO_SUBS
+
+        for prefer, labels in (
+            ("manual", [("manual", "en"), ("auto", "en")]),
+            ("auto", [("auto", "en"), ("manual", "en")]),
+        ):
+            with self.subTest(prefer):
+                rc, _, err = self._single(
+                    {"out": NO_SUBS}, extra=("--lang", "en", "--prefer", prefer)
+                )
+                self.assertEqual(rc, 3)
+                attempts = json.loads(err)["details"]["attempts"]
+                self.assertEqual([(a["kind"], a["lang"]) for a in attempts], labels)
+
+    def test_rate_limit_is_exit_6(self) -> None:
+        from _fake_ytdlp import ERR_429
+
+        rc, _, err = self._single({"rc": 1, "err": ERR_429})
+        self.assertEqual(rc, 6)
+        env = json.loads(err)
+        self.assertEqual(env["type"], "SourceRateLimitError")
+        self.assertEqual(len(env["details"]["attempts"]), 1)
+
+    def test_network_failure_stays_exit_3_but_says_so(self) -> None:
+        from _fake_ytdlp import ERR_DNS
+
+        rc, _, err = self._single({"rc": 1, "err": ERR_DNS})
+        self.assertEqual(rc, 3)
+        env = json.loads(err)
+        self.assertEqual(env["details"]["reason"], "network")
+        self.assertNotIn("No caption track available", env["error"])
+
+    def test_plain_text_mode_names_the_refusal(self) -> None:
+        from _fake_ytdlp import ERR_403
+
+        with tempfile.TemporaryDirectory() as d:
+            rc, _, err = self._main([self.URL, "--out", str(Path(d) / "o.txt")],
+                                    {"rc": 1, "err": ERR_403})
+        self.assertEqual(rc, 5)
+        self.assertIn("HTTP 403 at player_api", err)
+        self.assertIn("remediation:", err)
+
+    def test_debug_lines_come_before_one_json_envelope(self) -> None:
+        from _fake_ytdlp import ERR_403
+
+        rc, _, err = self._single({"rc": 1, "err": ERR_403}, extra=("--debug",))
+        self.assertEqual(rc, 5)
+        lines = err.splitlines()
+        self.assertEqual(json.loads(lines[-1])["code"], 5)
+        self.assertGreater(len(lines), 4)
+        self.assertTrue(all(ln.startswith("[transcript-fetcher] ") for ln in lines[:-1]))
+
+    def test_batch_keeps_each_urls_failure_type(self) -> None:
+        from _fake_ytdlp import ERR_403, ERR_429, NO_SUBS, VTT_TEXT
+
+        with tempfile.TemporaryDirectory() as d:
+            batch = Path(d) / "urls.txt"
+            batch.write_text(
+                "https://youtu.be/aaaaaaaaaaa\nhttps://youtu.be/bbbbbbbbbbb\n"
+                "https://youtu.be/ccccccccccc\nhttps://youtu.be/ddddddddddd\n",
+                encoding="utf-8",
+            )
+            # a: 4 refused calls; b: one 429; c: a track; d: 4 absent tracks.
+            rc, out, _ = self._main(
+                ["--batch", str(batch), "--out-dir", str(Path(d) / "out")],
+                *[{"rc": 1, "err": ERR_403}] * 4, {"rc": 1, "err": ERR_429},
+                {"vtt": VTT_TEXT}, {"out": NO_SUBS},
+            )
+        self.assertEqual(rc, 4)
+        a, b, c, d_ = (json.loads(ln) for ln in out.splitlines())
+        self.assertEqual(a["type"], "SourceAuthError")
+        self.assertEqual(a["details"]["reason"], "auth")
+        self.assertEqual(b["type"], "SourceRateLimitError")
+        self.assertEqual(c["char_count"], 7)
+        self.assertEqual(d_["type"], "TranscriptFetchError")
+        self.assertEqual(d_["details"]["reason"], "no_track")
+
+
+class TestVimeoFailureEnvelopes(unittest.TestCase):
+    """Vimeo through the whole CLI: exit code, ``details``, ``--debug``."""
+
+    URL = "https://player.vimeo.com/video/5"
+
+    def _main(self, step, *extra):
+        from sources import youtube as yt
+        from _fake_ytdlp import fake_ytdlp
+
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(yt, "run_in_process_group", side_effect=fake_ytdlp(step)), \
+             mock.patch.object(yt.time, "sleep"), \
+             mock.patch.object(fetch._auth, "resolve_cookies_file", return_value=None), \
+             mock.patch.object(sys, "stderr", err):
+            rc = fetch.main(
+                [self.URL, "--out", str(Path(d) / "o.txt"), "--json-errors", *extra]
+            )
+        return rc, err.getvalue().splitlines()
+
+    def test_exit_code_and_reason(self) -> None:
+        import _fake_ytdlp as fx
+
+        for line, code, reason in (
+            (fx.VM_LOGIN, 5, "sign_in_required"),
+            (fx.VM_PASSWORD, 5, "password_required"),
+            (fx.VM_TLS, 5, "auth"),
+            (fx.ERR_429, 6, "rate_limit"),
+            (fx.ERR_DNS, 3, "network"),
+            (fx.VM_404, 3, "unavailable"),
+        ):
+            with self.subTest(reason):
+                rc, lines = self._main({"rc": 1, "err": line})
+                env = json.loads(lines[0])
+                self.assertEqual((rc, env["code"], len(lines)), (code, code, 1))
+                self.assertEqual(env["details"]["reason"], reason)
+                self.assertTrue(env["details"]["attempts"])
+
+    def test_debug_reaches_vimeo(self) -> None:
+        import _fake_ytdlp as fx
+
+        rc, lines = self._main({"rc": 1, "err": fx.VM_401}, "--debug")
+        self.assertEqual((rc, json.loads(lines[-1])["code"]), (5, 5))
+        self.assertTrue(
+            any("vimeo: attempt 1" in ln and "HTTP 401" in ln for ln in lines[:-1]), lines
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

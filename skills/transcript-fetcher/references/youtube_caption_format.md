@@ -57,6 +57,24 @@ sees a smooth scroll:
 A naive concatenation yields the same prefix three times. The cleaner
 deduplicates by keeping the longest extension of each rolling chain.
 
+Auto-captions use two lines on screen. Each cue repeats the line the
+previous cue ended with as its own first line; a 10 ms one-line
+"snapshot" cue sits between them:
+
+```
+00:58:23.240 --> 00:58:25.069  | "ответ, мне кажется, на это. Саш," / "спасибо. ... и"
+00:58:25.069 --> 00:58:25.079  | "спасибо. ... и"
+00:58:25.079 --> 00:58:25.630  | "спасибо. ... и" / "дальше."
+00:58:25.630 --> 00:58:25.640  | "дальше."
+00:58:25.640 --> 00:58:27.029  | "дальше." / ">> Да, спасибо большое."
+```
+
+The cleaner drops that repeated first line when the two cues touch in
+time and one of them is a snapshot, however short it is ("дальше." above). The same words said again by
+the speaker arrive as a new line and stay; human-made captions have no
+snapshot cues, so the rule never applies to them. There is no rule that deletes
+short repeats by word count.
+
 ## 5. The `>>` speaker-turn marker
 
 In multi-speaker recordings, YouTube auto-captions insert `>>` (rendered

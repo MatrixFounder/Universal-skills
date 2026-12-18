@@ -18,6 +18,11 @@ If the only successful track is step 4, the adapter sets
 `quality_flag = "english_auto_translation"` in the JSON stat sidecar.
 Callers MUST surface this to the end user.
 
+With `--lang en` the same step is the requested language. The flag then
+depends on the track: set for a machine translation (its URL has
+`tlang`), absent for English speech recognition. If yt-dlp gives no track
+data, the flag stays.
+
 ## 2. Default ladder for other languages (`--lang <lang>`)
 
 ```
@@ -28,6 +33,10 @@ Callers MUST surface this to the end user.
 
 The `<lang>-orig` step is skipped — it is a YouTube quirk that mainly
 matters for non-English speech being mis-translated through English.
+No step is repeated: `--lang en` tries `manual:en`, then `auto:en`.
+
+On Vimeo every `auto:<lang>` step asks for `<lang>-x-autogen`, Vimeo's
+name for the auto-generated track.
 
 ## 3. Auto-first override (`--prefer auto`)
 
@@ -47,16 +56,27 @@ for some videos and we should not categorically skip it).
 
 ## 4. What counts as "success"
 
-A track is considered successfully fetched if, after running yt-dlp:
+A track is successfully fetched when a file `*.<lang>.vtt` appeared in
+the working directory AND it contains caption text. yt-dlp's exit code
+alone decides nothing:
 
-- yt-dlp exited cleanly OR returned a non-zero code that does NOT match
-  a hard-failure pattern like `video unavailable` / `private video`;
-- AND a file matching `*.<lang>.vtt` exists in the working directory.
+- exit 0 without a file means "absent" only when the player data came
+  back with media formats. If it did not and a warning carries HTTP
+  401/403/429 or a bot check, that refusal is the result — yt-dlp still
+  prints "There are no subtitles for the requested languages" and exits 0;
+- a warning next to a valid file goes to `notes`; the fetch succeeded;
+- an empty or undecodable file moves the ladder to the next track and
+  never overwrites an earlier output.
 
-This is intentionally loose because yt-dlp sometimes returns 0 with no
-file (no track in that language) and sometimes returns non-zero
-warnings while still producing the file. We trust the file system as
-the source of truth.
+The ladder stops early on HTTP 429 or a bot check, an explicit login
+requirement, an unavailable video, and a second network failure in a row
+(the first one is retried once). An HTTP 403 does not stop it: a later
+call has succeeded after an earlier refusal. What a failure looks like
+and what to do: [youtube_diagnostics.md](youtube_diagnostics.md).
+
+Vimeo uses the same rules. Its refusals arrive as errors, with two
+exceptions handled in `sources/vimeo.py`: a lost caption list is only a
+warning, and a refused HLS/MPD manifest says nothing about captions.
 
 ## 5. What the `quality_flag` field means
 
@@ -65,8 +85,8 @@ field. Possible values:
 
 | Value | Meaning | Action for caller |
 | --- | --- | --- |
-| `null` | Track came from steps 1-3 of the ladder | None — proceed |
-| `english_auto_translation` | Only step 4 succeeded | Warn the user before downstream consumption |
+| `null` | Track came from steps 1-3 of the ladder, or `--lang en` found English speech recognition | None — proceed |
+| `english_auto_translation` | Only step 4 succeeded; with `--lang en`: the track is a translation | Warn the user before downstream consumption |
 
 Future flags may include `low_confidence_asr` (when ASR confidence is
 exposed by yt-dlp) and `partial_track` (when the VTT is suspiciously

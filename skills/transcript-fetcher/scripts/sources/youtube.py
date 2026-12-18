@@ -9,7 +9,9 @@ Subtitle language fallback (in priority order, configurable):
 
 If the only available track was an auto-translated English one, the
 returned stat record carries a ``quality_flag`` of
-``"english_auto_translation"`` so the SKILL.md flow can warn the user.
+``"english_auto_translation"`` so the SKILL.md flow can warn the user. When
+English itself was requested, the flag is dropped if the downloaded track is
+speech recognition, not a translation (:func:`_is_untranslated`).
 A ``quality_flag`` of ``"encoding_recovered"`` is set when the VTT
 itself was not valid UTF-8 and a codec fallback was needed.
 
@@ -17,6 +19,40 @@ With ``with_description=True`` the adapter also runs yt-dlp once more
 with ``--write-info-json --skip-download`` to fetch metadata (title,
 uploader, upload date, duration, description) and writes a
 ``<out>.description.md`` sidecar — see :mod:`_description`.
+
+Failure diagnosis (TF-YT-1, docs/issues/tf-yt-1-youtube-failure-cause-lost.md). Every yt-dlp call becomes
+one :class:`YtDlpAttempt` record: outcome, stage, HTTP status, duration,
+a redacted detail line and the significant warnings. stderr is analysed
+BEFORE any filtering and also when yt-dlp exits 0, because:
+
+* a player-API ``HTTP Error 403`` arrives as a WARNING, and yt-dlp then
+  prints "There are no subtitles for the requested languages" and exits
+  0 — that line does NOT prove the language is absent;
+* ``--ignore-no-formats-error`` (passed on every YouTube call, see
+  :func:`_info_flags`) downgrades "Video unavailable", the bot
+  check and the session rate limit from ERROR to WARNING.
+
+So WARNING lines decide an attempt only when the player data came back
+without media formats ("Only images are available", "Requested format is
+not available", "No video formats found"): that is the "refusal left
+nothing to inspect" case. A lone warning next to a valid VTT never turns
+a success into a failure.
+
+The final error is chosen from all attempts (:func:`_ladder_failure`):
+HTTP 429 / bot check -> ``SourceRateLimitError`` (exit 6, ladder stops at
+once); a refusal on every attempt that got an answer -> ``SourceAuthError``
+(exit 5); DNS / connection / timeout -> ``TranscriptFetchError`` with
+``details.reason`` ``network`` / ``timeout`` (exit 3); tracks really
+absent -> ``TranscriptFetchError`` reason ``no_track`` (exit 3). "Absent"
+needs evidence: a refusal, a reason yt-dlp gave that is not in our lists,
+or caption tracks it says it dropped keep a track out of that group. Every
+error carries ``details.attempts``. A network failure gets one retry
+after :data:`NETWORK_RETRY_PAUSE_SEC`; a second one stops the ladder.
+
+Shared with Vimeo: :func:`_fetch_transcript` and everything below it take a
+:class:`YtDlpSource` profile (name, phrases, hints). :data:`YOUTUBE` is the
+default; ``vimeo.VIMEO`` is the other one. Put a source's wording in its
+profile, not in the shared functions.
 
 This module is import-safe (no network calls at import time). The
 ``yt-dlp`` import is deferred until :func:`fetch_youtube_transcript`
@@ -30,8 +66,11 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Mapping, Optional
+from urllib.parse import parse_qs, urlsplit
 
 # Every yt-dlp invocation goes through the process-group runner so a
 # TimeoutExpired reaps yt-dlp's descendants too (TF-X-7 / TF-X-8): the
@@ -40,7 +79,9 @@ from typing import Iterable, Optional
 from _procgroup import run_in_process_group
 
 from ._description import description_path_for, write_description_md
+from ._log import make_logger
 from ._stat import (
+    SourceAuthError,
     SourceRateLimitError,  # re-exported for callers # noqa: F401
     TranscriptFetchError,
     TranscriptStat,
@@ -60,7 +101,14 @@ DEFAULT_FALLBACK_RU = (
 
 DEFAULT_TIMEOUT_SEC = 180
 
+# Pause before the single retry of an attempt that failed on the network
+# (DNS, refused/reset connection, proxy). A second network failure stops the
+# ladder: the remaining tracks would go through the same dead network.
+NETWORK_RETRY_PAUSE_SEC = 2.0
+
 # yt-dlp stderr fragments that mark hard failures we should not retry.
+# Kept for `_ytdlp_media.classify_failure` (X), which extends this tuple. The
+# YouTube and Vimeo ladders use the phrases of their `YtDlpSource`.
 _HARD_FAILURE_PATTERNS = (
     "video unavailable",
     "private video",
@@ -75,6 +123,306 @@ _RATE_LIMIT_PATTERNS = (
     "sign in to confirm you're not a bot",
     "sign in to confirm your age",
 )
+
+# --- YouTube attempt classification --------------------------------------
+# Rate limit: HTTP 429, the bot check, and the session limit yt-dlp reports as
+# "This content isn't available, try again later ... rate-limited".
+_YT_RATE_PHRASES = (
+    "too many requests",
+    "not a bot",
+    "has been rate-limited",
+    "this content isn't available, try again later",
+)
+# Explicit sign-in requirement (as opposed to a bare HTTP 403). Only these
+# justify pointing the user at cookies.
+_YT_SIGN_IN_PHRASES = (
+    "sign in to confirm your age",
+    "video is age-restricted",
+    "private video",
+    "members-only",
+    "join this channel to get access",
+)
+_YT_UNAVAILABLE_PHRASES = (
+    "video unavailable",
+    "this video is only available",
+    "this video is not available",
+    "not made this video available in your country",
+    "this video has been removed",
+    "this live event will begin",
+    "premieres in",
+)
+# yt-dlp dropped caption tracks itself ("There are missing subtitles languages
+# because a PO token was not provided"), so an absent language proves nothing.
+_WITHHELD_PHRASE = "missing subtitles languages"
+# Extractor warnings about formats, yt-dlp options or cosmetics. Any OTHER
+# [youtube] warning next to missing formats is the reason YouTube gave.
+_ADVISORY_PHRASES = (
+    "formats may be missing",
+    "formats may not work",
+    "formats have been skipped",
+    "possibly damaged",
+    "javascript runtime",
+    "solving failed",
+    "po token",
+    "skipping ",
+    "invalid ",
+    "unable to fetch",
+    "generic title",
+    "no title found",
+    "incomplete data",
+    "storyboard",
+)
+_NETWORK_PHRASES = (
+    "failed to resolve",
+    "name or service not known",
+    "nodename nor servname",
+    "temporary failure in name resolution",
+    "getaddrinfo failed",
+    "no address associated with hostname",
+    "connection refused",
+    "connection reset",
+    "connection aborted",
+    "network is unreachable",
+    "no route to host",
+    "unable to connect to proxy",
+    "proxyerror",
+    "tunnel connection failed",
+    "remote end closed connection",
+)
+_TIMEOUT_PHRASES = ("timed out", "read timeout", "connect timeout")
+# The player data came back without media formats. Together with a refusal
+# in a WARNING this means "the refusal left nothing to inspect".
+_DEGRADED_DATA_PHRASES = (
+    "only images are available",
+    "requested format is not available",
+    "no video formats found",
+)
+# Stage named by a yt-dlp line (first match wins).
+_STAGE_PHRASES = (
+    ("unable to download api page", "player_api"),
+    ("player api json", "player_api"),
+    ("unable to download webpage", "webpage"),
+    ("unable to download video subtitles", "subtitle_download"),
+    ("unable to download subtitles", "subtitle_download"),
+    *((p, "format_selection") for p in _DEGRADED_DATA_PHRASES),
+)
+_NO_SUBS_INFO = "there are no subtitles for the requested languages"
+_HTTP_STATUS_RE = re.compile(r"HTTP Error (\d{3})")
+# The decisive line of an attempt is the one whose category comes first here.
+# What YouTube says in words (login, unavailable) ranks above a bare 401/403,
+# which one player client can get while another one names the real reason.
+# "password" exists only for sources that list password phrases (Vimeo).
+_SEVERITY = (
+    "rate_limit", "sign_in", "password", "unavailable", "auth", "network", "timeout",
+)
+
+_PASSWORD_HINT = (
+    "This skill has no option for a video password. Ask the owner for an open "
+    "link or for the caption file."
+)
+
+# Outcomes that say something definite about the track itself.
+_VERIFIED_OUTCOMES = ("missing", "empty")
+
+_MAX_DETAIL_CHARS = 300
+_MAX_WARNINGS = 5
+# Page hosts whose URL path is kept in diagnostics (their query is still
+# dropped). Any other host (googlevideo, proxies, …) keeps only scheme+host.
+_PAGE_HOSTS = frozenset({
+    "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
+    "music.youtube.com",
+})
+_USERINFO_RE = re.compile(r"\b([a-z][a-z0-9+.-]*://)[^\s/]*@", re.IGNORECASE)
+_BARE_USERINFO_RE = re.compile(r"[^\s:/@'\"]+:[^\s/@]+@(?=[\w.\[-]+:\d+)")
+# urllib3 prints the request target without a host: "with url: /path?query".
+_URL_TARGET_RE = re.compile(r"(with url: )/\S*")
+_URL_RE = re.compile(r"\b(?:https?|socks[45]h?)://[^\s'\"<>()\]]+", re.IGNORECASE)
+_SECRET_HEADER_RE = re.compile(
+    r"\b(cookie|set-cookie|authorization|proxy-authorization)(\s*[:=]\s*)\S.*",
+    re.IGNORECASE,
+)
+
+
+# --------------------------------------------------------------------- #
+# Source profile
+# --------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class YtDlpSource:
+    """What differs between the sources that share this module's ladder.
+
+    Phrases are lowercase and are looked up in single yt-dlp lines.
+    """
+
+    key: str  # stat `source`, yt-dlp's line tag ("[vimeo] ..."), --debug prefix
+    name: str  # in messages
+    rate_phrases: tuple[str, ...]
+    sign_in_phrases: tuple[str, ...]
+    unavailable_phrases: tuple[str, ...]
+    # Warnings about formats, options or cosmetics; any OTHER warning of this
+    # extractor next to missing formats is the reason the source gave.
+    advisory_phrases: tuple[str, ...]
+    # Titles yt-dlp makes up when it has no metadata (lowercase prefixes).
+    stub_titles: tuple[str, ...]
+    # Who demands the login: "<sign_in_lead> a signed-in session for <url>".
+    sign_in_lead: str
+    # The video asks for its own password (not an account).
+    password_phrases: tuple[str, ...] = ()
+    # Refusals that yt-dlp words without an HTTP status.
+    refused_phrases: tuple[str, ...] = ()
+    # WARNINGs that mean "the caption list was not received". They decide an
+    # attempt even when media formats came back.
+    lost_list_phrases: tuple[str, ...] = ()
+    # WARNINGs about media files only. They never decide a caption attempt.
+    media_only_phrases: tuple[str, ...] = ()
+    # Stages looked up before the common `_STAGE_PHRASES`.
+    stage_phrases: tuple[tuple[str, str], ...] = ()
+    # yt-dlp lists the auto-generated tracks among the manual ones.
+    auto_in_subtitles: bool = False
+    # Remediation texts by `details.reason`, replacing the defaults.
+    hints: Mapping[str, str] = field(default_factory=dict)
+    # auto:en may be a machine translation -> quality_flag.
+    flag_auto_en: bool = False
+
+
+YOUTUBE = YtDlpSource(
+    key="youtube",
+    name="YouTube",
+    rate_phrases=_YT_RATE_PHRASES,
+    sign_in_phrases=_YT_SIGN_IN_PHRASES,
+    unavailable_phrases=_YT_UNAVAILABLE_PHRASES,
+    advisory_phrases=_ADVISORY_PHRASES,
+    stub_titles=("youtube video #",),
+    sign_in_lead="YouTube requires",
+    flag_auto_en=True,
+)
+
+
+# --------------------------------------------------------------------- #
+# Attempt record
+# --------------------------------------------------------------------- #
+
+
+@dataclass
+class YtDlpAttempt:
+    """One yt-dlp call made by an adapter, as seen afterwards.
+
+    ``outcome`` is one of ``ok`` (non-empty track), ``empty`` (track had no
+    text), ``missing`` (yt-dlp received the track list and the language was
+    not in it), ``auth`` (HTTP 401/403, or an explicit sign-in requirement),
+    ``rate_limit`` (HTTP 429, bot check), ``unavailable`` (video unavailable /
+    removed / geo-blocked / not started), ``password`` (the video has its own
+    password; Vimeo), ``withheld`` (yt-dlp says it had to drop caption
+    tracks), ``network`` (DNS, connection, proxy), ``timeout``, or ``error``
+    (anything else). ``sign_in_required`` marks an ``auth`` outcome that comes
+    from an explicit login message, not from a bare status.
+
+    ``stage`` is where it ended: ``webpage``, ``player_api``,
+    ``video_api`` and ``player_config`` (Vimeo), ``format_selection``,
+    ``subtitle_list``, ``subtitle_download``, ``subtitle_parse``,
+    ``metadata``, ``process`` (yt-dlp could not be started) or ``unknown`` —
+    the value when neither the output nor the situation names it (e.g. a
+    subprocess timeout, whose output is discarded).
+
+    ``detail`` and ``warnings`` are redacted (:func:`_redact`): no cookies,
+    authorization headers, URL credentials, or URL queries / signed paths.
+    """
+
+    request: str  # "subtitles" | "metadata"
+    kind: Optional[str]  # "manual" | "auto" | None for metadata
+    lang: Optional[str]
+    outcome: str
+    stage: str
+    http_status: Optional[int] = None
+    returncode: Optional[int] = None
+    duration_sec: float = 0.0
+    retry: bool = False
+    sign_in_required: bool = False
+    detail: str = ""
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def label(self) -> str:
+        if self.request == "metadata":
+            return "metadata"
+        return f"{self.kind}:{self.lang}"
+
+    @property
+    def stops_ladder(self) -> bool:
+        """True when the remaining tracks would fail the same way.
+
+        A bare HTTP 403 does NOT stop the ladder: in the field a later call
+        for another track succeeded after the first was refused.
+        """
+        if self.outcome in ("rate_limit", "unavailable", "password"):
+            return True
+        if self.sign_in_required:
+            return True
+        return self.outcome == "error" and self.stage == "process"
+
+    def cause(self) -> str:
+        """Short cause: ``HTTP 403 at player_api``, ``stage webpage``, …"""
+        if self.http_status is not None:
+            where = "" if self.stage == "unknown" else f" at {self.stage}"
+            return f"HTTP {self.http_status}{where}"
+        return f"stage {self.stage}"
+
+    def summary(self) -> str:
+        """One line per attempt for the final error message."""
+        text = f"{self.label}={self.outcome}"
+        if self.outcome not in ("ok", "missing", "empty"):
+            text += f" ({self.cause()})"
+        if self.warnings:
+            statuses = sorted({
+                f"HTTP {m.group(1)}"
+                for w in self.warnings
+                for m in [_HTTP_STATUS_RE.search(w)]
+                if m
+            })
+            if statuses:
+                text += f" [warnings: {', '.join(statuses)}]"
+        if self.retry:
+            text += " (retry)"
+        return text
+
+    def note(self, vtt_name: Optional[str] = None) -> str:
+        """Human note for ``TranscriptStat.notes`` (pre-1.5 wording kept)."""
+        if self.outcome == "ok":
+            text = f"got {self.label} -> {vtt_name}" if vtt_name else f"got {self.label}"
+        elif self.outcome == "missing":
+            text = f"no subtitle returned for {self.label}"
+        else:
+            text = f"{self.label} {self.outcome.replace('_', '-')} ({self.cause()})"
+            if self.detail:
+                text += f": {self.detail}"
+        if self.warnings:
+            text += f" (warnings: {' | '.join(self.warnings)})"
+        return text
+
+    def to_dict(self) -> dict:
+        return {
+            "request": self.request,
+            "kind": self.kind,
+            "lang": self.lang,
+            "outcome": self.outcome,
+            "stage": self.stage,
+            "http_status": self.http_status,
+            "returncode": self.returncode,
+            "duration_sec": round(self.duration_sec, 2),
+            "retry": self.retry,
+            "sign_in_required": self.sign_in_required,
+            "detail": self.detail,
+            "warnings": list(self.warnings),
+        }
+
+
+@dataclass
+class _SubtitleResult:
+    attempt: YtDlpAttempt
+    vtt_path: Optional[Path] = None
+    plain: str = ""
+    codec: str = "utf-8"
 
 
 # --------------------------------------------------------------------- #
@@ -115,6 +463,7 @@ def fetch_youtube_transcript(
     cookies_file: Optional[Path] = None,
     with_description: bool = False,
     description_only: bool = False,
+    debug: bool = False,
 ) -> TranscriptStat:
     """Fetch a YouTube transcript, write plain text, return a stat record.
 
@@ -123,9 +472,9 @@ def fetch_youtube_transcript(
         out_path: Where to write the cleaned plain text.
         fallback_ladder: Iterable of ``(kind, lang)`` tuples tried in
             order. ``kind`` is ``"manual"`` (user-uploaded captions) or
-            ``"auto"`` (auto-generated). The first track that yt-dlp can
-            download wins. The iterable is materialised once on entry,
-            so passing a generator is safe.
+            ``"auto"`` (auto-generated). The first track that yields
+            non-empty text wins. The iterable is materialised once on
+            entry, so passing a generator is safe.
         yt_dlp_bin: Path to a ``yt-dlp`` executable. If ``None``, the
             tool is invoked as a Python module via the current
             interpreter (so the per-skill venv's ``yt-dlp`` is used
@@ -150,16 +499,65 @@ def fetch_youtube_transcript(
             ``char_count``/``speaker_turn_count`` are ``0``.
             ``with_description`` is implied. Requires the caller already
             validated ``with_description`` at the CLI layer.
+        debug: Write the ladder, the proxy map this process sees, and one
+            line per attempt (stage, HTTP status, duration) to stderr.
 
     Returns:
         A :class:`TranscriptStat` describing what was fetched.
 
     Raises:
-        TranscriptFetchError: If no track in the fallback ladder could be
-            downloaded (raised only when ``description_only=False``).
+        SourceRateLimitError: HTTP 429 or a bot check (the ladder stops).
+        SourceAuthError: every attempt that got an answer was refused
+            (HTTP 401/403), or the video needs a signed-in session.
+        TranscriptFetchError: no track yielded text — ``details.reason``
+            says why (``no_track``, ``empty_track``, ``network``,
+            ``timeout``, ``unavailable``, ``withheld``, ``unknown``). Every one of these
+            carries ``details.attempts``. With ``description_only`` the
+            same classes are raised for a failed metadata request.
+    """
+    return _fetch_transcript(
+        YOUTUBE, url, out_path, video_id=extract_video_id(url),
+        fallback_ladder=fallback_ladder, yt_dlp_bin=yt_dlp_bin, workdir=workdir,
+        timeout_sec=timeout_sec, cookies_file=cookies_file,
+        with_description=with_description, description_only=description_only,
+        debug=debug,
+    )
+
+
+# --------------------------------------------------------------------- #
+# Internal helpers
+# --------------------------------------------------------------------- #
+
+
+def _fetch_transcript(
+    source: YtDlpSource,
+    url: str,
+    out_path: Path,
+    *,
+    video_id: Optional[str],
+    fallback_ladder: Iterable[tuple[str, str]],
+    yt_dlp_bin: Optional[str],
+    workdir: Optional[Path],
+    timeout_sec: int,
+    cookies_file: Optional[Path],
+    with_description: bool,
+    description_only: bool,
+    debug: bool,
+    request_url: Optional[str] = None,
+) -> TranscriptStat:
+    """The adapter body shared by YouTube and Vimeo.
+
+    Arguments, result and errors are those of :func:`fetch_youtube_transcript`.
+    ``request_url`` is the address given to yt-dlp when it differs from
+    ``url``; the stat, the description and the errors keep ``url``.
     """
     out_path = Path(out_path)
-    video_id = extract_video_id(url)
+    request_url = request_url or url
+    write_log = make_logger(debug)
+
+    def log(message: str) -> None:
+        write_log(f"{source.key}: {message}")
+
     # Materialise once so the error path can re-iterate without exhaustion.
     ladder: tuple[tuple[str, str], ...] = tuple(fallback_ladder)
     if description_only:
@@ -181,55 +579,89 @@ def fetch_youtube_transcript(
     # is requested.
     pre_existing_info = {p.resolve() for p in workdir.glob("*.info.json")}
 
+    if debug:
+        log(f"proxy map seen by this process: {_proxy_summary()}")
+        if request_url != url:
+            log(f"asking yt-dlp for {request_url} instead of {url}")
+
     try:
         chosen_kind: Optional[str] = None
         chosen_lang: Optional[str] = None
-        vtt_path: Optional[Path] = None
+        attempts: list[YtDlpAttempt] = []
         notes: list[str] = []
         plain = ""
         codec_used = "utf-8"
+        # auto:en is then the requested language, not a fallback: the info.json
+        # of that call tells speech recognition from a translation.
+        english_requested = source.flag_auto_en and bool(ladder) and (
+            ladder[0][1].split("-")[0] == "en"
+        )
 
         if not description_only:
+            log(
+                "caption ladder "
+                + " -> ".join(f"{k}:{l}" for k, l in ladder)
+                + f"; {timeout_sec}s per attempt"
+            )
             for kind, lang in ladder:
-                ok, vtt_path, msg = _try_download_subtitle(
-                    url=url,
-                    lang=lang,
-                    kind=kind,
-                    workdir=workdir,
-                    pre_existing=pre_existing,
-                    yt_dlp_bin=yt_dlp_bin,
-                    timeout_sec=timeout_sec,
-                    cookies_file=cookies_file,
-                    with_info_json=with_description,
+                def _run(retry: bool, kind=kind, lang=lang) -> _SubtitleResult:
+                    return _attempt_subtitle(
+                        source=source,
+                        url=request_url,
+                        lang=lang,
+                        kind=kind,
+                        workdir=workdir,
+                        pre_existing=pre_existing,
+                        yt_dlp_bin=yt_dlp_bin,
+                        timeout_sec=timeout_sec,
+                        cookies_file=cookies_file,
+                        with_info_json=with_description
+                        or (english_requested and (kind, lang) == ("auto", "en")),
+                        retry=retry,
+                    )
+
+                result, network_down = _with_network_retry(
+                    _run, attempts, notes, log, total=len(ladder)
                 )
-                if msg:
-                    notes.append(msg)
-                if ok and vtt_path is not None:
-                    chosen_kind = kind
-                    chosen_lang = lang
+                if result.attempt.outcome == "ok":
+                    chosen_kind, chosen_lang = kind, lang
+                    plain, codec_used = result.plain, result.codec
+                    break
+                if network_down or result.attempt.stops_ladder:
+                    log(
+                        f"stopping the ladder after {result.attempt.label} "
+                        f"({result.attempt.outcome})"
+                    )
                     break
 
-            if vtt_path is None or chosen_lang is None:
-                tried = [f"{k}:{l}" for k, l in ladder]
-                raise TranscriptFetchError(
-                    f"No caption track available for {url}: tried {tried}. "
-                    f"Notes: {notes[-3:] if notes else '[]'}"
-                )
+            if chosen_lang is None:
+                error = _ladder_failure(source, url, ladder, attempts)
+                log(f"failed — {type(error).__name__}: {error}")
+                raise error
 
-            plain, codec_used = vtt_file_to_plain_meta(vtt_path)
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text(plain, encoding="utf-8")
+            log(f"chose {chosen_kind}:{chosen_lang} ({len(plain)} chars)")
 
         quality_flag: Optional[str] = None
         if not description_only:
-            if chosen_kind == "auto" and chosen_lang == "en":
+            if (
+                source.flag_auto_en
+                and (chosen_kind, chosen_lang) == ("auto", "en")
+                and not (
+                    english_requested
+                    and _is_untranslated(
+                        _pick_fresh_info_json(workdir, pre_existing_info), "en"
+                    )
+                )
+            ):
                 quality_flag = "english_auto_translation"
             elif codec_used not in ("utf-8", "utf-8-sig"):
                 quality_flag = "encoding_recovered"
                 notes.append(f"VTT was decoded as {codec_used}, not utf-8")
 
         stat = TranscriptStat(
-            source="youtube",
+            source=source.key,
             url=url,
             video_id=video_id,
             output_path=str(out_path),
@@ -247,41 +679,52 @@ def fetch_youtube_transcript(
             # the ladder never produced one (e.g. description_only, or
             # all ladder steps failed) do we run a dedicated fetch.
             info: Optional[dict] = _pick_fresh_info_json(workdir, pre_existing_info)
+            meta_attempts: list[YtDlpAttempt] = []
             if info is None:
-                info = _fetch_video_info(
-                    url=url,
-                    workdir=workdir,
-                    yt_dlp_bin=yt_dlp_bin,
-                    timeout_sec=timeout_sec,
-                    cookies_file=cookies_file,
-                )
+
+                def _run_meta(retry: bool) -> tuple[Optional[dict], YtDlpAttempt]:
+                    return _fetch_video_info_attempt(
+                        source=source,
+                        url=request_url,
+                        workdir=workdir,
+                        yt_dlp_bin=yt_dlp_bin,
+                        timeout_sec=timeout_sec,
+                        cookies_file=cookies_file,
+                        extra_flags=_info_flags(),
+                        retry=retry,
+                    )
+
+                info = _metadata_with_retry(_run_meta, meta_attempts, log)
             if info is not None:
                 stat.title = info.get("title")
                 stat.uploader = info.get("uploader") or info.get("channel")
                 stat.upload_date = _format_upload_date(info.get("upload_date"))
                 stat.duration_sec = _coerce_int(info.get("duration"))
-                desc_path = _write_youtube_description(
-                    info=info, url=url, out_path=out_path
+                desc_path = _write_source_description(
+                    source, info=info, url=url, out_path=out_path
                 )
                 stat.description_path = str(desc_path)
+                for a in meta_attempts:
+                    if a.warnings:
+                        stat.notes.append(f"description: {a.note()}")
                 stat.notes.append("description: wrote .description.md")
             else:
-                stat.notes.append("description: yt-dlp info.json not available")
+                last = meta_attempts[-1] if meta_attempts else None
+                cause = (
+                    f"{last.outcome}, {last.cause()}" if last is not None else "unknown"
+                )
+                stat.notes.append(
+                    f"description: yt-dlp info.json not available ({cause})"
+                )
                 if description_only:
-                    raise TranscriptFetchError(
-                        f"description_only requested but yt-dlp could not "
-                        f"fetch metadata for {url}"
-                    )
+                    error = _metadata_failure(source, url, meta_attempts)
+                    log(f"failed — {type(error).__name__}: {error}")
+                    raise error
 
         return stat
     finally:
         if cleanup_workdir:
             shutil.rmtree(workdir, ignore_errors=True)
-
-
-# --------------------------------------------------------------------- #
-# Internal helpers
-# --------------------------------------------------------------------- #
 
 
 def _yt_dlp_command(yt_dlp_bin: Optional[str]) -> list[str]:
@@ -298,38 +741,455 @@ def _yt_dlp_command(yt_dlp_bin: Optional[str]) -> list[str]:
     return [_sys.executable, "-m", "yt_dlp"]
 
 
-def _classify_failure(stderr: str) -> Optional[str]:
-    """Return a short human-readable failure reason from yt-dlp stderr."""
-    s = stderr.lower()
-    for pat in _HARD_FAILURE_PATTERNS:
-        if pat in s:
-            return f"hard-failure ({pat})"
-    for pat in _RATE_LIMIT_PATTERNS:
-        if pat in s:
-            return f"rate-limit ({pat})"
+def _info_flags() -> list[str]:
+    """Flags every ``--skip-download`` call (subtitles, metadata) gets.
+
+    ``--ignore-no-formats-error``: without it yt-dlp aborts in FORMAT
+    SELECTION when the player returned no usable media formats ("Only images
+    are available", "No video formats found") — before it ever writes the
+    subtitle track or the info.json we asked for, although neither needs a
+    format. Measured on yt-dlp 2026.12.12 with ``--load-info-json``: no
+    formats / storyboard-only -> exit 1 and no VTT; with the flag -> exit 0
+    and the exact VTT. Vimeo, same version, real extractor with the HLS/DASH
+    manifests answering HTTP 403: exit 1 and no VTT although ``en`` was
+    listed; with the flag, the VTT. Scoped to these metadata/subtitle calls
+    only — never to a media download, and not to be confused with
+    ``--ignore-errors``.
+
+    The flag also turns some fatal playability errors into warnings, which
+    is why :func:`_analyse_ytdlp_output` reads WARNING lines whenever the
+    player data came back without formats.
+    """
+    return ["--ignore-no-formats-error"]
+
+
+def _redact(text: str) -> str:
+    """Make one yt-dlp line safe to show and to store.
+
+    Drops URL credentials, URL queries (signed URLs carry their signature
+    there), and the path of any URL that is not a YouTube page (googlevideo
+    and similar put signatures in the path); blanks cookie/authorization
+    header values; truncates to :data:`_MAX_DETAIL_CHARS`.
+    """
+
+    def _url(m: re.Match) -> str:
+        raw = m.group(0)
+        try:
+            parts = urlsplit(raw)
+            host = parts.hostname or ""
+            port = f":{parts.port}" if parts.port else ""
+        except ValueError:
+            return "[url]"
+        if host.lower() in _PAGE_HOSTS:
+            path = parts.path
+        else:
+            path = "/..." if parts.path not in ("", "/") else parts.path
+        query = "?..." if parts.query else ""
+        return f"{parts.scheme}://{host}{port}{path}{query}"
+
+    text = _SECRET_HEADER_RE.sub(r"\1\2[redacted]", text)
+    # Userinfo first: a password may hold characters that end a URL match.
+    text = _USERINFO_RE.sub(r"\1", text)
+    text = _BARE_USERINFO_RE.sub("", text)
+    text = _URL_TARGET_RE.sub(r"\1/...", text)
+    text = _URL_RE.sub(_url, text)
+    if len(text) > _MAX_DETAIL_CHARS:
+        text = text[: _MAX_DETAIL_CHARS - 3] + "..."
+    return text
+
+
+def _proxy_summary() -> str:
+    """The proxy map yt-dlp will see, credentials removed (debug only).
+
+    yt-dlp without ``--proxy`` uses ``urllib.request.getproxies()``. On
+    macOS that returns the environment map when ANY ``*_proxy`` variable is
+    set — ``no_proxy`` alone included — and reads the system settings only
+    otherwise, so "the system proxy is on" does not mean this process uses
+    it. The subprocess inherits this environment, so the map is the same.
+    """
+    import urllib.request
+
+    try:
+        proxies = urllib.request.getproxies()
+    except Exception as e:  # noqa: BLE001 — diagnostics must not fail a run
+        return f"unavailable ({type(e).__name__})"
+    if not proxies:
+        return "{} (direct connection)"
+    shown = {}
+    for key, value in sorted(proxies.items()):
+        # Everything up to the last "@" is credentials, scheme or no scheme.
+        scheme, sep, rest = value.rpartition("://")
+        shown[key] = f"{scheme}{sep}{rest.rpartition('@')[2]}"
+    return json.dumps(shown, ensure_ascii=False)
+
+
+def _is_warning(line: str) -> bool:
+    return "WARNING:" in line[:24]
+
+
+def _is_error(line: str) -> bool:
+    return "ERROR:" in line[:24]
+
+
+def _norm(line: str) -> str:
+    """Lowercase, with the typographic apostrophe YouTube uses made plain."""
+    return line.lower().replace("\u2019", "'")
+
+
+def _stage_of(line_lower: str, source: YtDlpSource) -> str:
+    for phrase, stage in (*source.stage_phrases, *_STAGE_PHRASES):
+        if phrase in line_lower:
+            return stage
+    return "unknown"
+
+
+def _status_of(line: str) -> Optional[int]:
+    m = _HTTP_STATUS_RE.search(line)
+    return int(m.group(1)) if m else None
+
+
+def _has(line_lower: str, phrases: tuple[str, ...]) -> bool:
+    return any(p in line_lower for p in phrases)
+
+
+def _category_of(
+    line_lower: str, status: Optional[int], source: YtDlpSource
+) -> Optional[str]:
+    if status == 429 or _has(line_lower, source.rate_phrases):
+        return "rate_limit"
+    if _has(line_lower, source.sign_in_phrases):
+        return "sign_in"
+    if _has(line_lower, source.password_phrases):
+        return "password"
+    if _has(line_lower, source.unavailable_phrases):
+        return "unavailable"
+    if status in (401, 403) or _has(line_lower, source.refused_phrases):
+        return "auth"
+    if _has(line_lower, _NETWORK_PHRASES):
+        return "network"
+    if _has(line_lower, _TIMEOUT_PHRASES):
+        return "timeout"
     return None
 
 
-def _stderr_tail(stderr: str, n_lines: int = 5) -> str:
-    """Return the last n non-empty *signal* lines of stderr, joined by ' | '.
+def _is_unexplained(line_lower: str, source: YtDlpSource) -> bool:
+    """A warning of this extractor that is neither advisory nor about formats."""
+    return (
+        f"[{source.key}" in line_lower[:40]
+        and not _has(line_lower, source.advisory_phrases)
+        and not _has(line_lower, source.media_only_phrases)
+        and not _has(line_lower, _DEGRADED_DATA_PHRASES)
+        and _WITHHELD_PHRASE not in line_lower
+    )
 
-    yt-dlp leaks a lot of advisory ``WARNING:`` lines (ffmpeg missing,
-    impersonation-target absent, …) ahead of the actual ``ERROR:``.
-    Including them in the tail bloats ``stat.notes`` and confuses
-    downstream parsers, so warnings are filtered out — if the filtered
-    result is empty we fall back to the raw tail so a pure-warning
-    failure mode is still surfaced.
+
+def _is_significant_warning(line: str, source: YtDlpSource) -> bool:
+    low = _norm(line)
+    status = _status_of(line)
+    return (
+        status is not None
+        or _category_of(low, status, source) is not None
+        or _has(low, _DEGRADED_DATA_PHRASES)
+        or _WITHHELD_PHRASE in low
+        or _stage_of(low, source) != "unknown"
+        or _is_unexplained(low, source)
+    )
+
+
+@dataclass
+class _Analysis:
+    outcome: str
+    stage: str
+    http_status: Optional[int]
+    detail: str
+    warnings: list[str]
+    sign_in_required: bool = False
+
+
+def _analyse_ytdlp_output(
+    returncode: int, stdout: str, stderr: str, *, file_written: bool = False,
+    source: YtDlpSource = YOUTUBE,
+) -> _Analysis:
+    """Classify one yt-dlp call from its exit code and FULL output.
+
+    ``file_written`` is True when the requested file (VTT / info.json)
+    exists; the caller then only wants the significant warnings, and the
+    outcome returned here is ignored.
+
+    Decisive lines: every ERROR line; WARNING lines only when the player
+    data came back without media formats (see module docstring), or when they
+    say the caption list was lost (``source.lost_list_phrases``). The most
+    severe category among them wins (:data:`_SEVERITY`). With no decisive
+    line: a non-zero exit is ``error``; exit 0 is ``missing`` — unless yt-dlp
+    says it dropped caption tracks (``withheld``), the caption list was lost
+    for another reason, or formats are missing and a warning of this
+    extractor gives a reason not listed here (both ``error``).
     """
-    if not stderr:
-        return ""
-    all_lines = [line.strip() for line in stderr.splitlines() if line.strip()]
-    signal = [
-        ln for ln in all_lines
-        if not ln.startswith("WARNING:")
-        and "WARNING: " not in ln[:24]
+    lines = [ln.strip() for ln in (stderr or "").splitlines() if ln.strip()]
+    errors = [ln for ln in lines if _is_error(ln)]
+    significant = [ln for ln in lines if _is_warning(ln) and _is_significant_warning(ln, source)]
+    warnings = [_redact(w) for w in significant[:_MAX_WARNINGS]]
+    if file_written:
+        return _Analysis("ok", "unknown", None, "", warnings)
+
+    all_lower = _norm("\n".join(lines))
+    degraded = any(p in all_lower for p in _DEGRADED_DATA_PHRASES)
+    lost_list = [ln for ln in significant if _has(_norm(ln), source.lost_list_phrases)]
+    if degraded:
+        candidates = errors + [
+            ln for ln in significant if not _has(_norm(ln), source.media_only_phrases)
+        ]
+    else:
+        candidates = errors + lost_list
+
+    best: Optional[tuple[int, str, str, Optional[int]]] = None
+    for ln in candidates:
+        status = _status_of(ln)
+        category = _category_of(_norm(ln), status, source)
+        if category is None:
+            continue
+        rank = _SEVERITY.index(category)
+        if best is None or rank < best[0]:
+            best = (rank, ln, category, status)
+
+    if best is not None:
+        _, line, category, status = best
+        stage = _stage_of(line.lower(), source)
+        # The decisive line itself is reported as `detail`, not twice.
+        warnings = [w for w in warnings if w != _redact(line)]
+        sign_in = category == "sign_in"
+        return _Analysis(
+            "auth" if sign_in else category, stage, status, _redact(line),
+            warnings, sign_in_required=sign_in,
+        )
+
+    if returncode != 0:
+        line = errors[-1] if errors else (lines[-1] if lines else "")
+        stage = _stage_of(line.lower(), source)
+        if stage == "unknown" and degraded:
+            stage = "format_selection"
+        detail = _redact(line) if line else f"yt-dlp exited {returncode} with no output"
+        warnings = [w for w in warnings if w != detail]
+        return _Analysis("error", stage, _status_of(line), detail, warnings)
+
+    def _reason(
+        outcome: str, stage: str, line: str, status: Optional[int] = None
+    ) -> _Analysis:
+        detail = _redact(line)
+        rest = [w for w in warnings if w != detail]
+        return _Analysis(outcome, stage, status, detail, rest)
+
+    for ln in significant:
+        if _WITHHELD_PHRASE in _norm(ln):
+            return _reason("withheld", "subtitle_list", ln)
+    if lost_list:
+        return _reason(
+            "error", "subtitle_list", lost_list[0], _status_of(lost_list[0])
+        )
+    if degraded:
+        for ln in significant:
+            if _is_unexplained(_norm(ln), source):
+                return _reason("error", "unknown", ln)
+
+    if _NO_SUBS_INFO in (stdout or "").lower():
+        detail = "yt-dlp: There are no subtitles for the requested languages"
+    else:
+        detail = "yt-dlp exited 0 without writing the requested file"
+    return _Analysis("missing", "subtitle_list", None, detail, warnings)
+
+
+def _with_network_retry(
+    run: Callable[[bool], _SubtitleResult],
+    attempts: list[YtDlpAttempt],
+    notes: list[str],
+    log: Callable[[str], None],
+    *,
+    total: int,
+) -> tuple[_SubtitleResult, bool]:
+    """Run one ladder step; retry it once after a pause on a network failure.
+
+    Returns ``(result, network_down)``; ``network_down`` is True when the
+    retry failed on the network too.
+    """
+    result = run(False)
+    _record(result, attempts, notes, log, total)
+    if result.attempt.outcome != "network":
+        return result, False
+    log(
+        f"network failure on {result.attempt.label}; "
+        f"one retry in {NETWORK_RETRY_PAUSE_SEC:g}s"
+    )
+    time.sleep(NETWORK_RETRY_PAUSE_SEC)
+    result = run(True)
+    _record(result, attempts, notes, log, total)
+    return result, result.attempt.outcome == "network"
+
+
+def _record(
+    result: _SubtitleResult,
+    attempts: list[YtDlpAttempt],
+    notes: list[str],
+    log: Callable[[str], None],
+    total: int,
+) -> None:
+    a = result.attempt
+    attempts.append(a)
+    notes.append(a.note(result.vtt_path.name if result.vtt_path else None))
+    log(
+        f"attempt {len(attempts)} (ladder of {total}) {a.label}"
+        f"{' retry' if a.retry else ''} -> {a.outcome} ({a.cause()}, "
+        f"rc={a.returncode}, {a.duration_sec:.1f}s)"
+        + (f": {a.detail}" if a.detail else "")
+        + (f" | warnings: {' | '.join(a.warnings)}" if a.warnings else "")
+    )
+
+
+def _metadata_with_retry(
+    run: Callable[[bool], tuple[Optional[dict], YtDlpAttempt]],
+    attempts: list[YtDlpAttempt],
+    log: Callable[[str], None],
+) -> Optional[dict]:
+    """The metadata call, with the same single network retry as a ladder step."""
+    for retry in (False, True):
+        info, attempt = run(retry)
+        attempts.append(attempt)
+        log(
+            f"metadata{' retry' if retry else ''} -> {attempt.outcome} "
+            f"({attempt.cause()}, rc={attempt.returncode}, "
+            f"{attempt.duration_sec:.1f}s)"
+            + (f": {attempt.detail}" if attempt.detail else "")
+        )
+        if attempt.outcome != "network" or retry:
+            return info
+        log(f"network failure on metadata; one retry in {NETWORK_RETRY_PAUSE_SEC:g}s")
+        time.sleep(NETWORK_RETRY_PAUSE_SEC)
+    return None  # pragma: no cover — the loop always returns
+
+
+def _subtitle_argv(
+    *,
+    url: str,
+    lang: str,
+    kind: str,
+    workdir: Path,
+    yt_dlp_bin: Optional[str],
+    cookies_file: Optional[Path],
+    with_info_json: bool,
+    source: YtDlpSource,
+) -> list[str]:
+    args = [
+        *_yt_dlp_command(yt_dlp_bin),
+        "--skip-download",
+        *_info_flags(),
+        "--sub-format", "vtt",
+        "--sub-langs", lang,
+        "--output", str(workdir / "%(id)s.%(ext)s"),
     ]
-    chosen = signal if signal else all_lines
-    return " | ".join(chosen[-n_lines:])
+    if cookies_file is not None:
+        args.extend(["--cookies", str(cookies_file)])
+    if with_info_json:
+        # Piggy-back the info-json on the subtitle call so a successful
+        # ladder step yields both the .vtt and the metadata in one
+        # subprocess round-trip — saves a second yt-dlp invocation for
+        # the common --with-description case.
+        args.append("--write-info-json")
+    manual_list = kind == "manual" or source.auto_in_subtitles
+    args.append("--write-subs" if manual_list else "--write-auto-subs")
+    # `--` terminates yt-dlp's flag parsing so URLs starting with `-`
+    # (a malformed input or a `--cookies-from-browser`-shaped attack
+    # string) are treated as a positional, not a flag.
+    args.append("--")
+    args.append(url)
+    return args
+
+
+def _attempt_subtitle(
+    *,
+    url: str,
+    lang: str,
+    kind: str,
+    workdir: Path,
+    pre_existing: set[Path],
+    yt_dlp_bin: Optional[str],
+    timeout_sec: int,
+    cookies_file: Optional[Path] = None,
+    with_info_json: bool = False,
+    retry: bool = False,
+    source: YtDlpSource = YOUTUBE,
+) -> _SubtitleResult:
+    """Run yt-dlp for one ``(kind, lang)`` track and judge the result.
+
+    The track counts as found only when its VTT parses to non-empty text;
+    an empty or undecodable file is recorded (``empty`` / ``error`` at
+    ``subtitle_parse``) and the ladder moves on.
+    """
+
+    def _attempt(outcome: str, stage: str, **kw) -> YtDlpAttempt:
+        return YtDlpAttempt(
+            request="subtitles", kind=kind, lang=lang, outcome=outcome,
+            stage=stage, retry=retry, **kw,
+        )
+
+    if kind not in ("manual", "auto"):
+        # A bad ladder entry, not a yt-dlp failure: skip it, keep the ladder.
+        return _SubtitleResult(_attempt("error", "unknown", detail=f"unknown kind={kind!r}"))
+
+    args = _subtitle_argv(
+        url=url, lang=lang, kind=kind, workdir=workdir, yt_dlp_bin=yt_dlp_bin,
+        cookies_file=cookies_file, with_info_json=with_info_json, source=source,
+    )
+    started = time.monotonic()
+    try:
+        proc = run_in_process_group(args, timeout=timeout_sec)
+    except FileNotFoundError as e:
+        return _SubtitleResult(_attempt(
+            "error", "process", duration_sec=time.monotonic() - started,
+            detail=_redact(f"yt-dlp not found: {e}"),
+        ))
+    except subprocess.TimeoutExpired:
+        return _SubtitleResult(_attempt(
+            "timeout", "unknown", duration_sec=time.monotonic() - started,
+            detail=f"yt-dlp did not finish within {timeout_sec}s "
+            f"(--timeout-sec); its output was discarded",
+        ))
+    elapsed = time.monotonic() - started
+
+    vtt = _find_new_vtt(workdir, lang, pre_existing)
+    analysis = _analyse_ytdlp_output(
+        proc.returncode, proc.stdout or "", proc.stderr or "",
+        file_written=vtt is not None, source=source,
+    )
+    common = dict(returncode=proc.returncode, duration_sec=elapsed)
+
+    if vtt is None:
+        return _SubtitleResult(_attempt(
+            analysis.outcome, analysis.stage, http_status=analysis.http_status,
+            sign_in_required=analysis.sign_in_required,
+            detail=analysis.detail, warnings=analysis.warnings, **common,
+        ))
+
+    # A rejected file is DELETED, not just remembered: yt-dlp names the manual
+    # and the auto track of one language alike (`<id>.<lang>.vtt`), so a
+    # remembered path would hide a good auto track behind an empty manual one.
+    try:
+        plain, codec = vtt_file_to_plain_meta(vtt)
+    except (OSError, ValueError) as e:
+        vtt.unlink(missing_ok=True)
+        return _SubtitleResult(_attempt(
+            "error", "subtitle_parse", detail=_redact(f"{vtt.name}: {e}"),
+            warnings=analysis.warnings, **common,
+        ), vtt_path=vtt)
+    if not plain.strip():
+        vtt.unlink(missing_ok=True)
+        return _SubtitleResult(_attempt(
+            "empty", "subtitle_parse", detail=f"{vtt.name} has no caption text",
+            warnings=analysis.warnings, **common,
+        ), vtt_path=vtt)
+    pre_existing.add(vtt.resolve())
+    return _SubtitleResult(
+        _attempt("ok", "subtitle_download", warnings=analysis.warnings, **common),
+        vtt_path=vtt, plain=plain, codec=codec,
+    )
 
 
 def _try_download_subtitle(
@@ -346,69 +1206,228 @@ def _try_download_subtitle(
 ) -> tuple[bool, Optional[Path], Optional[str]]:
     """Attempt to download one (kind, lang) subtitle track.
 
-    Returns ``(success, vtt_path, note)``. ``note`` is a human-readable
-    string about the attempt (added to TranscriptStat.notes regardless of
-    success/failure for transparency, including the cause when yt-dlp
-    fails for reasons other than missing-track).
+    Compatibility wrapper over :func:`_attempt_subtitle` (re-exported as
+    ``_ytdlp_media.download_subtitle``). Returns ``(success, vtt_path,
+    note)``; success requires non-empty caption text.
     """
-    out_tmpl = str(workdir / "%(id)s.%(ext)s")
+    result = _attempt_subtitle(
+        url=url, lang=lang, kind=kind, workdir=workdir,
+        pre_existing=pre_existing, yt_dlp_bin=yt_dlp_bin,
+        timeout_sec=timeout_sec, cookies_file=cookies_file,
+        with_info_json=with_info_json,
+    )
+    ok = result.attempt.outcome == "ok"
+    return (
+        ok,
+        result.vtt_path if ok else None,
+        result.attempt.note(result.vtt_path.name if result.vtt_path else None),
+    )
 
-    args = [
-        *_yt_dlp_command(yt_dlp_bin),
-        "--skip-download",
-        "--sub-format", "vtt",
-        "--sub-langs", lang,
-        "--output", out_tmpl,
-    ]
-    if cookies_file is not None:
-        args.extend(["--cookies", str(cookies_file)])
-    if with_info_json:
-        # Piggy-back the info-json on the subtitle call so a successful
-        # ladder step yields both the .vtt and the metadata in one
-        # subprocess round-trip — saves a second yt-dlp invocation for
-        # the common --with-description case.
-        args.append("--write-info-json")
-    if kind == "manual":
-        args.append("--write-subs")
-    elif kind == "auto":
-        args.append("--write-auto-subs")
-    else:
-        return False, None, f"unknown kind={kind!r}"
-    # `--` terminates yt-dlp's flag parsing so URLs starting with `-`
-    # (a malformed input or a `--cookies-from-browser`-shaped attack
-    # string) are treated as a positional, not a flag.
-    args.append("--")
-    args.append(url)
 
-    try:
-        proc = run_in_process_group(args, timeout=timeout_sec)
-    except FileNotFoundError as e:
-        return False, None, f"yt-dlp not found: {e}"
-    except subprocess.TimeoutExpired:
-        return False, None, f"timeout fetching {kind}:{lang} (>{timeout_sec}s)"
+def _ladder_failure(
+    source: YtDlpSource,
+    url: str,
+    ladder: tuple[tuple[str, str], ...],
+    attempts: list[YtDlpAttempt],
+) -> Exception:
+    """Pick the exception that tells the truth about a failed ladder.
 
-    failure_reason = _classify_failure(proc.stderr or "")
-    if proc.returncode != 0 and failure_reason:
-        # Hard or rate-limit failure: don't even bother checking the FS.
-        tail = _stderr_tail(proc.stderr or "", 3)
-        return False, None, f"{kind}:{lang} {failure_reason}: {tail}" if tail else f"{kind}:{lang} {failure_reason}"
+    Order: rate limit > explicit sign-in > video password > video
+    unavailable > (no track could be checked: refusal > network > timeout >
+    withheld > unknown) > no track.
+    Every result carries ``details = {reason, attempts[, not_tried]}``.
+    """
+    tried = [f"{k}:{l}" for k, l in ladder]
+    reached = [a.label for a in attempts]
+    not_tried = [t for t in tried if t not in reached]
+    summary = "; ".join(a.summary() for a in attempts) or "none"
+    details: dict = {"attempts": [a.to_dict() for a in attempts]}
+    if not_tried:
+        details["not_tried"] = not_tried
 
-    vtt = _find_new_vtt(workdir, lang, pre_existing)
-    if vtt is not None:
-        # Add this file to pre_existing so subsequent ladder steps don't
-        # accidentally re-claim it.
-        pre_existing.add(vtt.resolve())
-        return True, vtt, f"got {kind}:{lang} -> {vtt.name}"
+    def _first(outcome: str) -> Optional[YtDlpAttempt]:
+        return next((a for a in attempts if a.outcome == outcome), None)
 
-    if proc.returncode != 0:
-        # Non-zero exit but no recognised failure phrase, and no file.
-        tail = _stderr_tail(proc.stderr or "", 3)
-        return False, None, (
-            f"{kind}:{lang} yt-dlp rc={proc.returncode}: {tail}"
-            if tail
-            else f"{kind}:{lang} yt-dlp rc={proc.returncode}"
+    stopped = (
+        f" Stopped after {len(set(reached))} of {len(tried)} tracks; not tried: "
+        f"{not_tried}." if not_tried else ""
+    )
+    rate = _first("rate_limit")
+    if rate is not None:
+        details["reason"] = "rate_limit"
+        return SourceRateLimitError(
+            f"{source.name} rate-limited the caption request for {url} "
+            f"({rate.cause()}: {rate.detail}).{stopped} Attempts: {summary}",
+            remediation=(
+                "Wait and retry later, with fewer requests in a row. A 429 or "
+                "a bot check limits this session's request rate; on its own "
+                "it does not prove the IP address is blocked."
+            ),
+            details=details,
         )
-    return False, None, f"no subtitle returned for {kind}:{lang}"
+    sign_in = next((a for a in attempts if a.sign_in_required), None)
+    if sign_in is not None:
+        details["reason"] = "sign_in_required"
+        return SourceAuthError(
+            f"{source.sign_in_lead} a signed-in session for {url}: "
+            f"{sign_in.detail}.{stopped} Attempts: {summary}",
+            remediation=source.hints.get(
+                "sign_in_required",
+                "Pass --cookies-file with a Netscape cookies.txt from an "
+                "account that can open this video.",
+            ),
+            details=details,
+        )
+    password = _first("password")
+    if password is not None:
+        details["reason"] = "password_required"
+        return SourceAuthError(
+            f"The {source.name} video has its own password: {url} "
+            f"({password.detail}).{stopped} Attempts: {summary}",
+            remediation=_PASSWORD_HINT,
+            details=details,
+        )
+    unavailable = _first("unavailable")
+    if unavailable is not None:
+        details["reason"] = "unavailable"
+        return TranscriptFetchError(
+            f"{source.name} reports the video as unavailable: {url} "
+            f"({unavailable.detail}).{stopped} Attempts: {summary}",
+            details=details,
+        )
+
+    verified = [a for a in attempts if a.outcome in _VERIFIED_OUTCOMES]
+    # A track whose retry did reach the list counts as checked.
+    checked = {a.label for a in verified}
+    unverified = [
+        a for a in attempts
+        if a.outcome not in (*_VERIFIED_OUTCOMES, "ok") and a.label not in checked
+    ]
+    if not verified:
+        refused = _first("auth")
+        if refused is not None:
+            details["reason"] = "auth"
+            why = refused.cause()
+            if refused.http_status is None:
+                why += f": {refused.detail}"
+            return SourceAuthError(
+                f"{source.name} refused the caption request for {url} "
+                f"({why}); no attempt got far enough to check "
+                f"whether a track exists.{stopped} Attempts: {summary}",
+                remediation=source.hints.get(
+                    "auth",
+                    "An HTTP 403 refuses this particular request; on its own "
+                    "it proves neither an IP block nor missing cookies. Retry "
+                    "later and run with --debug to see every attempt.",
+                ),
+                details=details,
+            )
+        for reason in ("network", "timeout"):
+            failed = _first(reason)
+            if failed is None:
+                continue
+            details["reason"] = reason
+            if reason == "network":
+                what = f"a network failure ({failed.detail})"
+                hint = (
+                    "Check the connection and the proxy this process uses "
+                    "(run with --debug: it prints the proxy map), then retry."
+                )
+            else:
+                what = f"a timeout ({failed.detail})"
+                hint = (
+                    "Retry; on a slow network or proxy raise --timeout-sec. "
+                    "Run with --debug to see every attempt."
+                )
+            return TranscriptFetchError(
+                f"Could not check any caption track for {url} because of "
+                f"{what}.{stopped} Attempts: {summary}",
+                remediation=hint,
+                details=details,
+            )
+        withheld = _first("withheld")
+        if withheld is not None:
+            details["reason"] = "withheld"
+            return TranscriptFetchError(
+                f"{source.name} withheld caption tracks for {url}, so no track could "
+                f"be checked ({withheld.detail}).{stopped} Attempts: {summary}",
+                remediation=(
+                    "Retry later: the tracks may exist. yt-dlp needs a PO "
+                    "token to receive them, which this skill does not supply."
+                ),
+                details=details,
+            )
+        details["reason"] = "unknown"
+        why = next((a.detail for a in attempts if a.detail), "no output")
+        return TranscriptFetchError(
+            f"Could not check any caption track for {url}; yt-dlp said: "
+            f"{why}.{stopped} Attempts: {summary}",
+            remediation="Run with --debug to see yt-dlp's message for every attempt.",
+            details=details,
+        )
+
+    only_empty = all(a.outcome == "empty" for a in verified)
+    details["reason"] = "empty_track" if only_empty else "no_track"
+    head = (
+        f"Every caption track that downloaded for {url} was empty: tried {tried}."
+        if only_empty
+        else f"No caption track available for {url}: tried {tried}."
+    )
+    tail = ""
+    if unverified:
+        tail = (
+            " Not checked: "
+            + ", ".join(f"{a.label} ({a.outcome}, {a.cause()})" for a in unverified)
+            + (" — that track may exist." if len(unverified) == 1 else " — those tracks may exist.")
+        )
+    return TranscriptFetchError(
+        f"{head}{tail}{stopped} Attempts: {summary}",
+        details=details,
+    )
+
+
+def _metadata_failure(
+    source: YtDlpSource, url: str, attempts: list[YtDlpAttempt]
+) -> Exception:
+    """Exception for a failed ``--description-only`` metadata request."""
+    last = attempts[-1] if attempts else None
+    details: dict = {
+        "request": "metadata",
+        "attempts": [a.to_dict() for a in attempts],
+    }
+    head = f"description_only requested but yt-dlp could not fetch metadata for {url}"
+    if last is None:
+        details["reason"] = "unknown"
+        return TranscriptFetchError(head, details=details)
+    what = f" (metadata request: {last.outcome}, {last.cause()}: {last.detail})"
+    if last.outcome == "rate_limit":
+        details["reason"] = "rate_limit"
+        return SourceRateLimitError(
+            head + what,
+            remediation=(
+                "Wait and retry later. A 429 or a bot check limits this "
+                "session's request rate; on its own it does not prove an IP block."
+            ),
+            details=details,
+        )
+    if last.outcome == "auth":
+        details["reason"] = "sign_in_required" if last.sign_in_required else "auth"
+        return SourceAuthError(
+            head + what,
+            remediation=source.hints.get(details["reason"]) or (
+                "Pass --cookies-file from an account that can open this video."
+                if last.sign_in_required
+                else "An HTTP 403 refuses this particular request; on its own it "
+                "proves neither an IP block nor missing cookies. Retry later "
+                "and run with --debug."
+            ),
+            details=details,
+        )
+    if last.outcome == "password":
+        details["reason"] = "password_required"
+        return SourceAuthError(head + what, remediation=_PASSWORD_HINT, details=details)
+    details["reason"] = last.outcome if last.outcome != "error" else "unknown"
+    return TranscriptFetchError(head + what, details=details)
 
 
 def _find_new_vtt(
@@ -454,25 +1473,51 @@ def _pick_fresh_info_json(
         return None
 
 
-def _fetch_video_info(
+def _is_untranslated(info: Optional[dict], lang: str) -> bool:
+    """True when the auto track yt-dlp downloaded for ``lang`` is no translation.
+
+    YouTube marks a translated caption URL with ``tlang``. yt-dlp can list an
+    original and a translated track under one name and downloads the last VTT
+    entry, so that one decides. The ``<lang>-orig`` names do not: a dubbed
+    video has ``en-orig`` while ``en`` is still the translation. Without an
+    entry to look at the answer is ``False``.
+    """
+    tracks = ((info or {}).get("automatic_captions") or {}).get(lang) or []
+    urls = [t.get("url") or "" for t in tracks if t.get("ext") == "vtt"]
+    return bool(urls) and "tlang" not in parse_qs(urlsplit(urls[-1]).query)
+
+
+def _fetch_video_info_attempt(
     *,
     url: str,
     workdir: Path,
     yt_dlp_bin: Optional[str],
     timeout_sec: int,
     cookies_file: Optional[Path],
-) -> Optional[dict]:
-    """Run yt-dlp ``--write-info-json --skip-download`` and load the JSON.
+    extra_flags: Iterable[str] = (),
+    retry: bool = False,
+    source: YtDlpSource = YOUTUBE,
+) -> tuple[Optional[dict], YtDlpAttempt]:
+    """Run yt-dlp ``--write-info-json --skip-download``; load the JSON.
 
-    Returns the parsed info-json dict, or ``None`` if yt-dlp failed or
-    no file was produced. yt-dlp writes the file as
-    ``<id>.info.json`` in ``workdir``; we discover it by mtime so
-    a pre-existing one from a prior call doesn't get re-claimed.
+    Returns ``(info_or_None, attempt)``. yt-dlp writes the file as
+    ``<id>.info.json`` in ``workdir``; we discover it by mtime so a
+    pre-existing one from a prior call doesn't get re-claimed. A non-zero
+    exit never yields info: yt-dlp may leave a partial / stale
+    ``.info.json`` behind on failure.
     """
+
+    def _attempt(outcome: str, stage: str, **kw) -> YtDlpAttempt:
+        return YtDlpAttempt(
+            request="metadata", kind=None, lang=None, outcome=outcome,
+            stage=stage, retry=retry, **kw,
+        )
+
     pre = {p.resolve() for p in workdir.glob("*.info.json")}
     args = [
         *_yt_dlp_command(yt_dlp_bin),
         "--skip-download",
+        *extra_flags,
         "--write-info-json",
         "--no-write-subs",
         "--no-write-auto-subs",
@@ -482,34 +1527,78 @@ def _fetch_video_info(
         args.extend(["--cookies", str(cookies_file)])
     args.append("--")
     args.append(url)
+    started = time.monotonic()
     try:
         proc = run_in_process_group(args, timeout=timeout_sec)
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return None
-    if proc.returncode != 0:
-        # yt-dlp may leave a partial / stale .info.json on failure; do not
-        # trust the FS when the process didn't exit cleanly.
-        return None
-    candidates = [
+    except FileNotFoundError as e:
+        return None, _attempt(
+            "error", "process", duration_sec=time.monotonic() - started,
+            detail=_redact(f"yt-dlp not found: {e}"),
+        )
+    except subprocess.TimeoutExpired:
+        return None, _attempt(
+            "timeout", "unknown", duration_sec=time.monotonic() - started,
+            detail=f"yt-dlp did not finish within {timeout_sec}s (--timeout-sec)",
+        )
+    common = dict(returncode=proc.returncode, duration_sec=time.monotonic() - started)
+
+    candidates = [] if proc.returncode != 0 else [
         p for p in workdir.glob("*.info.json") if p.resolve() not in pre
     ]
+    analysis = _analyse_ytdlp_output(
+        proc.returncode, proc.stdout or "", proc.stderr or "",
+        file_written=bool(candidates), source=source,
+    )
     if not candidates:
-        return None
+        outcome, stage, detail = analysis.outcome, analysis.stage, analysis.detail
+        if outcome == "missing":
+            # Exit 0 without an info.json is not "no track": metadata has
+            # no ladder, so call it what it is.
+            outcome, stage = "error", "metadata"
+            detail = "yt-dlp exited 0 without writing info.json"
+        return None, _attempt(
+            outcome, stage, http_status=analysis.http_status, detail=detail,
+            sign_in_required=analysis.sign_in_required,
+            warnings=analysis.warnings, **common,
+        )
     candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     try:
-        return json.loads(candidates[0].read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
+        info = json.loads(candidates[0].read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        return None, _attempt(
+            "error", "metadata", detail=_redact(f"{candidates[0].name}: {e}"),
+            warnings=analysis.warnings, **common,
+        )
+    if not _has_metadata(info, source):
+        # --ignore-no-formats-error lets yt-dlp write a stub (generic title,
+        # no description) for a refused or unavailable video and exit 0.
+        refusal = _analyse_ytdlp_output(
+            proc.returncode, proc.stdout or "", proc.stderr or "", source=source
+        )
+        if refusal.outcome not in ("missing", "withheld"):
+            return None, _attempt(
+                refusal.outcome, refusal.stage, http_status=refusal.http_status,
+                sign_in_required=refusal.sign_in_required, detail=refusal.detail,
+                warnings=refusal.warnings, **common,
+            )
+    return info, _attempt("ok", "metadata", warnings=analysis.warnings, **common)
 
 
-def _write_youtube_description(
-    *, info: dict, url: str, out_path: Path
+def _has_metadata(info: dict, source: YtDlpSource) -> bool:
+    """False for yt-dlp's stub: no description and a title it made up."""
+    title = (info.get("title") or "").strip()
+    generic = not title or title.lower().startswith(source.stub_titles)
+    return bool((info.get("description") or "").strip()) or not generic
+
+
+def _write_source_description(
+    source: YtDlpSource, *, info: dict, url: str, out_path: Path
 ) -> Path:
     """Write the ``.description.md`` sidecar from a yt-dlp info-json dict."""
     title = info.get("title") or "(untitled)"
     body = (info.get("description") or "").strip()
     frontmatter: dict = {
-        "source": "youtube",
+        "source": source.key,
         "url": url,
         "video_id": info.get("id"),
         "title": title,
@@ -549,8 +1638,10 @@ def _coerce_int(value: object) -> Optional[int]:
 __all__ = (
     "DEFAULT_FALLBACK_RU",
     "DEFAULT_TIMEOUT_SEC",
+    "NETWORK_RETRY_PAUSE_SEC",
     "TranscriptFetchError",
     "TranscriptStat",
+    "YtDlpAttempt",
     "extract_video_id",
     "fetch_youtube_transcript",
     "write_stat_sidecar",

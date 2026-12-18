@@ -22,10 +22,23 @@ from __future__ import annotations
 
 import html
 import re
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
-# A WebVTT cue header line, e.g. "00:00:09.390 --> 00:00:11.350 align:start position:0%"
-TS_RE = re.compile(r"^\d{2}:\d{2}:\d{2}\.\d{3}\s*-->\s*")
+# A WebVTT cue header line, e.g. "00:00:09.390 --> 00:00:11.350 align:start position:0%".
+# WebVTT makes the hours optional ("00:09.390 --> 00:11.350").
+TS_RE = re.compile(r"^(?:\d+:)?\d{2}:\d{2}\.\d{3}\s*-->\s*")
+# The same header with both times captured.
+_TS_TIMES_RE = re.compile(
+    r"^(?:(\d+):)?(\d{2}):(\d{2})\.(\d{3})\s*-->\s*(?:(\d+):)?(\d{2}):(\d{2})\.(\d{3})"
+)
+# Two cues are adjacent when one starts within this many seconds of the
+# previous one's end. YouTube's rolling cues touch exactly (end == start).
+_ADJACENT_CUE_SEC = 0.05
+# YouTube's "snapshot" cues last 10 ms; the shortest spoken cue seen in real
+# auto-captions lasts 189 ms.
+_SNAPSHOT_CUE_SEC = 0.05
 # Inline timing/style tags YouTube interleaves into cue text
 INLINE_TAG_RE = re.compile(r"<[^>]+>")
 # WebVTT file-header / block-header lines we always drop
@@ -46,19 +59,43 @@ def vtt_text_to_plain(raw: str) -> str:
       3. Strip inline timing tags within each cue's text.
       4. Decode HTML entities (``&gt;&gt;`` -> ``>>``, ``&amp;`` -> ``&``).
       5. Detect leading ``>>`` (speaker-turn marker) on each cue.
-      6. Deduplicate rolling-caption overlap at the cue level: prefix
-         extensions and suffix-prefix overlaps both collapse.
-      7. Render: cues marked as turn starts are joined with a paragraph
+      6. Drop the carried-over line of rolling auto-captions (see below).
+      7. Deduplicate the remaining rolling-caption overlap at the cue
+         level: prefix extensions and suffix-prefix overlaps collapse.
+      8. Render: cues marked as turn starts are joined with a paragraph
          break; others with a space. Mid-cue ``>>`` is preserved verbatim.
+
+    Carried-over line. YouTube auto-captions show two lines: each cue
+    repeats the line the previous cue ended with as its own FIRST line,
+    and starts exactly when the previous cue ends (a 10 ms one-line
+    "snapshot" cue sits between them). When a cue's first line equals the
+    previous cue's last line, the two cues touch in time, and one of them is
+    a snapshot, that first line is a repeat and is dropped; what is left is
+    new speech and skips the word-level dedup of step 7. Captions without
+    snapshot cues (human-made, Vimeo, X) never meet the rule.
+    Step 7 alone needs an overlap of 3+ words, so a carried line of one or
+    two words ("дальше.", "ролики посмотреть") used to be printed twice.
+    The same words said again by the speaker arrive as a NEW line and are
+    kept: nothing here removes a repeat by word count alone.
     """
-    cues = _parse_cues(raw)
-    cleaned: list[tuple[str, bool]] = []  # (text, is_turn_start)
-    for cue_text in cues:
-        cue_text = INLINE_TAG_RE.sub("", cue_text)
-        cue_text = html.unescape(cue_text)
-        cue_text = re.sub(r"\s+", " ", cue_text).strip()
-        if not cue_text:
+    cleaned: list[tuple[str, bool, bool]] = []  # (text, is_turn_start, after_carry)
+    prev: Optional[tuple[list[str], _Cue]] = None  # (clean lines, cue)
+    for cue in _parse_cue_blocks(raw):
+        lines = [ln for ln in (_clean_line(x) for x in cue.lines) if ln]
+        if not lines:
             continue
+        carried = (
+            prev is not None
+            and lines[0] == prev[0][-1]
+            and (_is_snapshot(prev[1]) or _is_snapshot(cue))
+            and _adjacent(prev[1].end, cue.start)
+        )
+        prev = (lines, cue)
+        if carried:
+            lines = lines[1:]
+            if not lines:
+                continue
+        cue_text = " ".join(lines)
         is_turn = cue_text.startswith(">>")
         if is_turn:
             cue_text = cue_text[2:].lstrip()
@@ -66,12 +103,14 @@ def vtt_text_to_plain(raw: str) -> str:
                 # `>>` alone is a degenerate turn-start; skip — next cue
                 # will carry the actual content.
                 continue
-        cleaned.append((cue_text, is_turn))
+        cleaned.append((cue_text, is_turn, carried))
 
     # Cue-level dedup: handle both prefix-extension and suffix-prefix overlap.
     deduped: list[tuple[str, bool]] = []
-    for text, is_turn in cleaned:
-        if not deduped:
+    for text, is_turn, after_carry in cleaned:
+        if not deduped or after_carry:
+            # After a carried line was dropped, the rest is new speech —
+            # comparing it by words would delete a genuine repeat.
             deduped.append((text, is_turn))
             continue
         prev_text, prev_turn = deduped[-1]
@@ -155,23 +194,61 @@ def count_speaker_turns(text: str) -> int:
 # --------------------------------------------------------------------- #
 
 
-def _parse_cues(raw: str) -> list[str]:
-    """Group raw VTT lines into cue text strings.
+@dataclass
+class _Cue:
+    start: Optional[float]
+    end: Optional[float]
+    lines: list[str]  # raw text lines, inline tags not yet stripped
+
+
+def _clean_line(line: str) -> str:
+    """Strip inline tags, decode entities, collapse whitespace."""
+    line = INLINE_TAG_RE.sub("", line)
+    line = html.unescape(line)
+    return re.sub(r"\s+", " ", line).strip()
+
+
+def _cue_times(header: str) -> tuple[Optional[float], Optional[float]]:
+    m = _TS_TIMES_RE.match(header)
+    if not m:
+        return None, None
+    g = [int(x or 0) for x in m.groups()]
+    start = g[0] * 3600 + g[1] * 60 + g[2] + g[3] / 1000
+    end = g[4] * 3600 + g[5] * 60 + g[6] + g[7] / 1000
+    return start, end
+
+
+def _adjacent(prev_end: Optional[float], start: Optional[float]) -> bool:
+    if prev_end is None or start is None:
+        return False
+    return abs(start - prev_end) <= _ADJACENT_CUE_SEC
+
+
+def _is_snapshot(cue: _Cue) -> bool:
+    if cue.start is None or cue.end is None:
+        return False
+    return cue.end - cue.start <= _SNAPSHOT_CUE_SEC
+
+
+def _parse_cue_blocks(raw: str) -> list[_Cue]:
+    """Group raw VTT lines into cues with their times and separate lines.
 
     A cue is opened by a timestamp header line and closed by a blank
-    line (or EOF). Multiple text lines within a cue are joined by a
-    single space. File/block headers, cue indices, and standalone STYLE/
-    NOTE/REGION blocks are skipped entirely.
+    line (or EOF). File/block headers, cue indices, and standalone STYLE/
+    NOTE/REGION blocks are skipped entirely. A whitespace-only line closes
+    the cue too — YouTube's first cue of a new screen starts with one, so
+    its text arrives through the snapshot cue that follows.
     """
-    cues: list[str] = []
+    cues: list[_Cue] = []
     in_cue = False
     in_skip_block = False  # inside a STYLE / NOTE / REGION block
     current: list[str] = []
+    times: tuple[Optional[float], Optional[float]] = (None, None)
 
     def _flush() -> None:
         nonlocal in_cue, current
         if in_cue and current:
-            cues.append(" ".join(current))
+            cues.append(_Cue(times[0], times[1], current))
         in_cue = False
         current = []
 
@@ -194,6 +271,7 @@ def _parse_cues(raw: str) -> list[str]:
         if TS_RE.match(s):
             _flush()
             in_cue = True
+            times = _cue_times(s)
             continue
         if in_cue:
             current.append(s)

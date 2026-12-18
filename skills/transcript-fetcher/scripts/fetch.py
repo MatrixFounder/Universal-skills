@@ -76,7 +76,6 @@ from sources.skool import (  # noqa: E402
     fetch_skool_transcript,
 )
 from sources.vimeo import (  # noqa: E402
-    DEFAULT_FALLBACK_VIMEO,
     extract_vimeo_id,
     fetch_vimeo_transcript,
 )
@@ -142,6 +141,24 @@ def _emit_error(
             sys.stderr.write(f"remediation: {remediation}\n")
     sys.stderr.flush()
     return code if code != 0 else 1
+
+
+def _error_details(url: str, e: BaseException) -> dict:
+    """Envelope ``details`` for an adapter exception.
+
+    Merges the exception's own ``details`` (the YouTube and Vimeo adapters put
+    ``reason`` and the per-attempt ``attempts`` list there) and its
+    ``remediation``. ``url`` always names the URL the user passed.
+    """
+    detail: dict = {}
+    extra = getattr(e, "details", None)
+    if isinstance(extra, dict):
+        detail.update(extra)
+    detail["url"] = url
+    remediation = getattr(e, "remediation", None)
+    if remediation:
+        detail["remediation"] = remediation
+    return detail
 
 
 # --------------------------------------------------------------------- #
@@ -214,6 +231,7 @@ def _build_ladder(prefer: str, lang: str) -> tuple[tuple[str, str], ...]:
     For non-ru languages the ``lang-orig`` step is skipped (it is a
     YouTube-specific marker for an auto-caption that is the original
     language of the speaker, mainly meaningful for non-English speech).
+    No step is repeated: for ``en`` the English fallback is ``auto lang``.
     """
     if lang == "ru":
         if prefer == "auto":
@@ -226,16 +244,10 @@ def _build_ladder(prefer: str, lang: str) -> tuple[tuple[str, str], ...]:
         return DEFAULT_FALLBACK_RU
     # Generic lang: try manual, then auto, then English auto fallback.
     if prefer == "auto":
-        return (
-            ("auto", lang),
-            ("manual", lang),
-            ("auto", "en"),
-        )
-    return (
-        ("manual", lang),
-        ("auto", lang),
-        ("auto", "en"),
-    )
+        steps = (("auto", lang), ("manual", lang), ("auto", "en"))
+    else:
+        steps = (("manual", lang), ("auto", lang), ("auto", "en"))
+    return tuple(dict.fromkeys(steps))
 
 
 def _fetch_one(
@@ -278,25 +290,18 @@ def _fetch_one(
             cookies_file=cookies_file,
             with_description=with_description,
             description_only=description_only,
+            debug=debug,
         )
     elif source == "vimeo":
-        # Vimeo has no ``<lang>-orig`` quirk; strip those from the ladder.
-        # Always retain the user's --lang/--prefer choice; only synthesize
-        # the English tail if it was missing (Vimeo auto-en is the
-        # last-ditch fallback when explicit lang has no track).
-        vimeo_ladder = tuple((k, l) for k, l in ladder if not l.endswith("-orig"))
-        if ("auto", "en") not in vimeo_ladder:
-            vimeo_ladder = vimeo_ladder + (("auto", "en"),)
-        if not vimeo_ladder:
-            vimeo_ladder = DEFAULT_FALLBACK_VIMEO
         stat = fetch_vimeo_transcript(
             url,
             out_path,
-            fallback_ladder=vimeo_ladder,
+            fallback_ladder=ladder,
             timeout_sec=timeout_sec,
             cookies_file=cookies_file,
             with_description=with_description,
             description_only=description_only,
+            debug=debug,
         )
     elif source == "skool":
         stat = fetch_skool_transcript(
@@ -725,6 +730,10 @@ def _print_doctor_report(
       * ``remediation`` non-empty, NOT ready → no extra summary line; the
         ``Remediation:`` block above (which always includes the yt-dlp hint
         in this case) IS the failure output.
+
+    When ready, a ``Scope:`` line says the report covers the local setup
+    only: a doctor run makes no network request, so "Ready" never means
+    YouTube answers.
     """
     print("transcript-fetcher — doctor\n")
     print(f"  interpreter : {envelope['interpreter']}")
@@ -765,6 +774,12 @@ def _print_doctor_report(
         print(
             "  ✓ Core ready (yt-dlp present) — gaps above may block "
             "specific flows."
+        )
+    if envelope["ready"]:
+        print(
+            "  Scope: this machine's local setup only. No network request was "
+            "made — reachability of YouTube and the proxy a fetch would use "
+            "are not checked."
         )
 
 
@@ -952,14 +967,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                 json_mode=json_errors,
             )
         except TranscriptFetchError as e:
-            detail = {"url": args.url}
-            if getattr(e, "remediation", None):
-                detail["remediation"] = e.remediation
             return _emit_error(
                 str(e),
                 code=3,
                 error_type="TranscriptFetchError",
-                details=detail,
+                details=_error_details(args.url, e),
                 json_mode=json_errors,
             )
         except SourceAuthError as e:
@@ -967,7 +979,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 str(e),
                 code=5,
                 error_type="SourceAuthError",
-                details={"url": args.url},
+                details=_error_details(args.url, e),
                 json_mode=json_errors,
             )
         except SourceRateLimitError as e:
@@ -975,7 +987,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 str(e),
                 code=6,
                 error_type="SourceRateLimitError",
-                details={"url": args.url},
+                details=_error_details(args.url, e),
                 json_mode=json_errors,
             )
         except (SkoolUrlError, SkoolSchemaError) as e:
@@ -1153,6 +1165,24 @@ def main(argv: Optional[list[str]] = None) -> int:
             }
             if getattr(e, "remediation", None):
                 err_record["remediation"] = e.remediation
+            if getattr(e, "details", None):
+                err_record["details"] = e.details
+            _emit_record(err_record)
+        except (SourceAuthError, SourceRateLimitError) as e:
+            # Same per-URL shape as above: the type says which failure it was
+            # (the batch still exits 4), plus the adapter's remediation and
+            # details (reason, attempts) when it supplied them.
+            failures += 1
+            err_record = {
+                "v": _JSON_ERRORS_SCHEMA,
+                "error": str(e),
+                "type": type(e).__name__,
+                "url": url,
+            }
+            if getattr(e, "remediation", None):
+                err_record["remediation"] = e.remediation
+            if getattr(e, "details", None):
+                err_record["details"] = e.details
             _emit_record(err_record)
         except ValueError as e:
             # Mirror the single-URL path: a usage-class error (bad URL, or a

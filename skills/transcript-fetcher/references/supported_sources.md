@@ -9,7 +9,7 @@ new file plus one extra entry in `_SOURCE_BY_HOST` in `fetch.py`.
 | Source | Adapter | Status | Notes |
 | --- | --- | --- | --- |
 | YouTube | `scripts/sources/youtube.py` | Active | yt-dlp; ladder default `manual:ru -> auto:ru-orig -> auto:ru -> auto:en`. Supports `--with-description` via `--write-info-json`. |
-| Vimeo | `scripts/sources/vimeo.py` | Active | yt-dlp; minimal ladder `manual:en -> auto:en` by default. Vimeo auto-captions are rare — expect `no_caption_track` for some videos. |
+| Vimeo | `scripts/sources/vimeo.py` | Active | yt-dlp; the YouTube ladder with a Vimeo profile. Without cookies a `vimeo.com/<id>` link is read through `player.vimeo.com`. `auto:<lang>` means Vimeo's `<lang>-x-autogen` track. |
 | X / Twitter | `scripts/sources/x.py` | Active | yt-dlp; native status video **and** Broadcasts/Spaces. **Captions-first**: uses `subtitles`/`automatic_captions` when present, else downloads the smallest media and **transcribes via the `asr/` backend chain** (MacWhisper → Whisper CLI → whisper.cpp → opt-in cloud). `ffmpeg`-optional. Records `transcript_origin` in the stat. `--cookies-file` optional (protected/age-gated media). The first source to consume the ASR layer. |
 | Skool | `scripts/sources/skool.py` | Active | `--cookies-file` is OPTIONAL — public communities (e.g. `zero-one`) serve lesson HTML without auth; private/paid communities respond with HTTP 401/403 and need a Netscape `cookies.txt`. Parses `__NEXT_DATA__`, picks lesson by `?md=<lesson-id>`, then either uses the author-uploaded transcript or delegates the embedded YouTube/Vimeo URL to the corresponding adapter. |
 
