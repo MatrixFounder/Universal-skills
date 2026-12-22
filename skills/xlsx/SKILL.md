@@ -1,6 +1,6 @@
 ---
 name: xlsx
-description: Use when the user asks to create, transform, validate, chart, preview, or password-protect Microsoft Excel .xlsx workbooks. Triggers include "csv to xlsx", "recalculate this workbook", "scan formula errors", "add a chart to xlsx", "bar / line / pie chart over a range", "financial model in xlsx", "fix #REF errors", "preview xlsx as image", "encrypt / decrypt / password-protect an xlsx", and related spreadsheet generation, recalculation, or OOXML round-trip tasks.
+description: Use when the user asks to create, transform, validate, chart, preview, anonymize, or password-protect Microsoft Excel .xlsx workbooks. Triggers include "csv to xlsx", "recalculate this workbook", "scan formula errors", "add a chart to xlsx", "bar / line / pie chart over a range", "financial model in xlsx", "fix #REF errors", "preview xlsx as image", "encrypt / decrypt / password-protect an xlsx", and related spreadsheet generation, recalculation, or OOXML round-trip tasks.
 tier: 2
 version: 1.0
 license: LicenseRef-Proprietary
@@ -43,6 +43,7 @@ single most common xlsx bug).
 - Render any `.xlsx`/`.xlsm`/`.pdf` (or peer-skill `.docx`/`.pptx`/`.vsdx`) into a single PNG-grid preview via `preview.py` (LibreOffice + Poppler).
 - Emit failures as machine-readable JSON to stderr with `--json-errors` (uniform across all five office skills).
 - Set or remove a password on a `.xlsx`/`.docx`/`.pptx` (MS-OFB Agile, Office 2010+) via `office_passwd.py` — three modes: `--encrypt PASSWORD`, `--decrypt PASSWORD`, `--check` (exit 0 encrypted / 10 clean / 11 missing).
+- Find and replace what identifies people and organizations in an Office file via `office_anonymize.py`: metadata without a dictionary, names in the text by a JSON dictionary written for the task. Reports what is left and what only a person can check (pictures, macros, queries, embedded objects).
 
 ## 3. Execution Mode
 - **Mode**: `script-first`.
@@ -66,6 +67,7 @@ single most common xlsx bug).
   - `python3 scripts/office/validate.py INPUT.xlsx [--strict] [--json]`
   - `python3 scripts/preview.py INPUT OUTPUT.jpg [--cols 3] [--dpi 110] [--gap 12] [--padding 24] [--label-font-size 14] [--max-pages 100] [--soffice-timeout 240] [--pdftoppm-timeout 60] [--json-errors]` — needs Poppler (`pdftoppm`, `pdfinfo`) for every input and LibreOffice for OOXML and Visio files. `--dpi` is 1..600; the first `--max-pages` pages are drawn. Before LibreOffice reads a package, every external link target is cut, hyperlinks included. Exit codes: `0` grid written, its path on stdout; `1` failure (`UnsafePackage` and `PreviewTooLarge` included); `2` usage; `3` a CFB container, or content that is not an OPC package, under an OOXML or Visio name; `6` `SelfOverwriteRefused` (OUTPUT names INPUT).
   - `python3 scripts/office_passwd.py INPUT [OUTPUT] (--encrypt PASSWORD | --decrypt PASSWORD | --check)` — pass `-` as PASSWORD to read it from stdin.
+  - `python3 scripts/office_anonymize.py check INPUT [--dictionary RULES.json] [--json-errors]` and `python3 scripts/office_anonymize.py apply INPUT OUTPUT [--dictionary RULES.json] [--json-errors]` — JSON report on stdout. Exit 0 nothing found, 10 findings are left, 12 only pictures, macros or objects to look at, 3 not inspected (encrypted, legacy or damaged), 5 a replacement would make the file invalid. A finding `dictionary?` is a word of the dictionary in a place that must be changed in Office. `--help` documents the dictionary.
   - All scripts above accept `--json-errors` to emit failures as a single line of JSON on stderr (`{v, error, code, type?, details?}`). The schema version `v` is currently `1`; argparse usage errors are routed through the same envelope (`type:"UsageError"`).
 - **Inputs**: positional paths; optional flags per command.
 - **Outputs**: a single file at the named output path; `office/unpack.py` produces a directory tree; validators print a report (or JSON).
@@ -76,6 +78,7 @@ single most common xlsx bug).
 ## 5. Safety Boundaries
 - **Allowed scope**: only the paths named on the command line; never write outside the requested output path.
 - **Default exclusions**: do not fetch data from remote URLs; only read from the provided local file.
+- **Personal data**: the report of `office_anonymize.py` and its dictionary hold real names. Keep both out of git, logs and shared places. Exit 0 means that the rules found nothing, not that the file is anonymous.
 - **Destructive actions**: `xlsx_recalc.py` rewrites its input in place when `--output` is omitted — the convention matches how users expect "recalculate this file" to behave, but make it explicit to the user if the file is important.
 - **Optional artifacts**: `office/schemas/` is optional; validators fall back to structural checks.
 
@@ -192,6 +195,8 @@ Audit an incoming `.xlsx`:
 | Set password | `python3 scripts/office_passwd.py clean.xlsx encrypted.xlsx --encrypt PASSWORD` (use `-` to read from stdin) |
 | Remove password | `python3 scripts/office_passwd.py encrypted.xlsx clean.xlsx --decrypt PASSWORD` |
 | Detect password | `python3 scripts/office_passwd.py file.xlsx --check` (exit 0 encrypted / 10 clean / 11 missing) |
+| Find personal data | `python3 scripts/office_anonymize.py check file.xlsx [--dictionary names.json]` (exit 0 nothing found / 10 findings / 12 only parts to look at) |
+| Anonymize a copy | `python3 scripts/office_anonymize.py apply file.xlsx clean.xlsx --dictionary names.json` |
 | Machine-readable failures | append `--json-errors` to any of the above |
 
 ## 11. Examples (Few-Shot)
@@ -260,6 +265,7 @@ comments as Excel-365 threaded comments instead of legacy bubbles, add
 - [examples/check-rules-timesheet.json](examples/check-rules-timesheet.json) + [examples/check-rules-timesheet.xlsx](examples/check-rules-timesheet.xlsx) — worked SPEC §10 example, ready to run end-to-end (validate → pipe → annotate).
 - [scripts/preview.py](scripts/preview.py) — universal `INPUT → PNG-grid` renderer for `.xlsx`/`.xlsm`/`.docx`/`.pptx`/`.vsdx`/`.pdf`. Byte-identical across all five office skills (docx, xlsx, pptx, pdf, vsdx).
 - [scripts/office_passwd.py](scripts/office_passwd.py) — set / remove / detect password protection on `.xlsx`/`.docx`/`.pptx` via msoffcrypto-tool (MS-OFB Agile, Office 2010+). Byte-identical across the three OOXML skills (not pdf — pdf has its own AcroForm encryption). Pass `-` as the password to read it from stdin.
+- [scripts/office_anonymize.py](scripts/office_anonymize.py) — replace names by a dictionary and clear metadata in `.docx`/`.xlsx`/`.pptx` (macro and template variants included) and `.vsdx`. Standard library only, byte-identical across the three OOXML skills. Not for pdf. In the vsdx skill `anonymize_vsdx.py` does another job: it turns all text into placeholders for test fixtures.
 - [scripts/_errors.py](scripts/_errors.py) — `--json-errors` envelope helper (schema `v=1`).
 - [scripts/_soffice.py](scripts/_soffice.py) — LibreOffice subprocess wrapper.
 - [scripts/office/](scripts/office/) — OOXML unpack/pack/validate, byte-identical copy from the docx skill (master — see CLAUDE.md §2). Includes deep `XlsxValidator` (sheet chain, sst+styles index bounds, sheet-name uniqueness, orphan parts).

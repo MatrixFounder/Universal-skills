@@ -483,7 +483,7 @@ fi
 # Unit + integration suites added with the WIs, plus the office/ suites they
 # extend, which this script did not run before. A zero-test run is a failure.
 echo "upstream-sync suites:"
-for mod in tests.test_pptx_writer_package office.tests.test_validate_output; do
+for mod in tests.test_office_anonymize tests.test_pptx_writer_package office.tests.test_validate_output; do
     us_rc=0
     us_out=$("$PY" -m unittest "$mod" 2>&1) || us_rc=$?
     us_ran=$(echo "$us_out" | grep -oE 'Ran [0-9]+ tests?' | grep -oE '[0-9]+' | tail -1)

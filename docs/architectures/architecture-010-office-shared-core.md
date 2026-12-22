@@ -25,6 +25,7 @@ The subsystem was designed with one architectural constraint above all others: *
 - Launch LibreOffice headless for format conversion, with automatic AF_UNIX socket shim injection in sandbox environments (`_soffice.py` + `shim/`).
 - Render any OOXML or PDF as a PNG preview grid (`preview.py`).
 - Set or remove MS-OFB Agile (Office 2010+) password protection (`office_passwd.py`).
+- Replace names by a dictionary and clear metadata that identifies people and organizations (`office_anonymize.py`).
 - Provide a uniform `--json-errors` error envelope for all CLI scripts (`_errors.py`).
 - Bootstrap each CLI into its own per-skill `.venv` transparently (`_venv_bootstrap.py`).
 
@@ -49,6 +50,7 @@ The subsystem was designed with one architectural constraint above all others: *
 | AF_UNIX sandbox shim | `office/shim/lo_socket_shim.c` + `build.sh` | Compiled on demand by `_soffice.py`; LD_PRELOAD (Linux) / DYLD_INSERT (macOS) |
 | PNG preview grid | `preview.py` | OOXML → soffice → pdftoppm → Pillow grid; PDF → pdftoppm → grid |
 | Password set/remove/check | `office_passwd.py` | msoffcrypto-tool Agile encryption; OOXML 3-skill only (pdf has its own mechanism) |
+| Anonymization | `office_anonymize.py` | Text, attributes and metadata of any OOXML or Visio package, embedded packages included; standard library; OOXML 3-skill only |
 | CFB detection | `office/_encryption.py` (module only) | 8-byte magic check; distinguishes encrypted OOXML from legacy Office 97-2003 only by message (not by byte parsing) |
 | Macro-enabled detection | `office/_macros.py` (module only) | Content-type authoritative signal; VBA project part as fallback for broken packages |
 | JSON error envelope | `_errors.py` (module only) | `--json-errors` flag wired by `add_json_errors_argument`; schema version 1 |
@@ -66,6 +68,7 @@ scripts/
 ├── _venv_bootstrap.py       # venv re-exec helper; 4-skill
 ├── _soffice.py              # LibreOffice wrapper; 3-skill (docx/xlsx/pptx)
 ├── office_passwd.py         # password encrypt/decrypt/check; 3-skill (docx/xlsx/pptx)
+├── office_anonymize.py      # names by dictionary, metadata; 3-skill (docx/xlsx/pptx)
 ├── preview.py               # PNG-grid renderer; 4-skill
 │
 └── office/                  # OOXML container package; 3-skill (docx/xlsx/pptx)
@@ -166,6 +169,7 @@ graph TD
     subgraph "3-skill replicated helpers"
         SOFFICE["_soffice.py\nLibreOffice wrapper"]
         PASSWD["office_passwd.py\nPassword encrypt/decrypt"]
+        ANON["office_anonymize.py\nNames and metadata"]
     end
 
     CLI --> UNPACK
@@ -301,6 +305,24 @@ office_passwd.py INPUT        --check
 
 Exit codes: 0 success, 1 generic failure, 2 usage error, 3 missing dependency, 4 wrong password, 5 state mismatch, 6 self-overwrite refused, 10 file not encrypted (--check), 11 file not found.
 
+### `office_anonymize.py`
+
+```
+office_anonymize.py check INPUT        [--dictionary RULES.json] [--json-errors]
+office_anonymize.py apply INPUT OUTPUT [--dictionary RULES.json] [--json-errors]
+```
+
+JSON report on stdout: `findings` (`kind`, `part`, `value`), `look_at` (counts of pictures, macros, Power Query, embedded objects, signatures) and `warnings`; `apply` adds `output` and `changed`. OUTPUT is written through a temporary file, so an error keeps the previous one. Exit codes: 0 nothing found, 1 generic failure, 2 usage error or invalid dictionary, 3 not inspected (encrypted, legacy, binary, damaged), 5 a replacement would make the file invalid, 6 self-overwrite refused, 10 findings are left, 11 file not found, 12 only `look_at` is not empty.
+
+Decisions:
+
+- **Tokens, not a parsed tree.** An XML part is split into markup, text nodes and attribute values. Only the last two can change, everything else is copied byte for byte, so an untouched part keeps its bytes and a changed one keeps its layout.
+- **Match what a person reads, keep what the file has.** `Change` decodes escapes (`_xHHHH_`, `%XX`, soft hyphens, composed letters) for the match and remembers the source of every character. A character that no rule matches returns in its original spelling.
+- **The report does not trust the replacement.** After it `Part.left` looks for the words of the dictionary in every text, attribute, namespace and instruction of the part. What a replacement missed or must not touch becomes a finding (`dictionary?`).
+- **The dictionary is an argument.** There is no built-in, default or remembered dictionary, because it holds real names and belongs to a task.
+- **Fail closed.** What cannot be read is exit 3, what can be read but not judged is counted in `look_at`. Neither is reported as clean. All nested packages share one budget of bytes and parts, so a small archive cannot take hours.
+- **Guesses are hints.** `name?` and `phone?` find common forms only. They are not a measure of completeness.
+
 ### `preview.py`
 
 ```
@@ -338,7 +360,7 @@ Three concentric replication scopes, each controlled by `diff -q` gates:
 | Scope | Files | Skills | Master |
 |---|---|---|---|
 | **3-skill (OOXML core)** | `office/` (full tree), `_soffice.py` | docx, xlsx, pptx | docx |
-| **3-skill (OOXML passwd)** | `office_passwd.py` | docx, xlsx, pptx | docx |
+| **3-skill (OOXML files)** | `office_passwd.py`, `office_anonymize.py` | docx, xlsx, pptx | docx |
 | **4-skill (cross-skill helpers)** | `_errors.py`, `_venv_bootstrap.py`, `preview.py` | docx, xlsx, pptx, pdf | docx |
 
 The `html` skill joins the 4-skill scope for `_errors.py` and `_venv_bootstrap.py` (making it a 5-skill loop per CLAUDE.md §2). The `office/` package and `_soffice.py` are NOT replicated to `html` or `pdf`.

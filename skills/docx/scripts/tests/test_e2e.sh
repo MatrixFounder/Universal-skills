@@ -2746,7 +2746,7 @@ echo "upstream-sync suites:"
 # test_preview_guards / test_venv_bootstrap: TASK 032 review guards of the
 # shared preview.py and _venv_bootstrap.py (docx masters). test_errors_human /
 # test_errors_stdout: the shared _errors.py channels, which no E2E script ran.
-for mod in tests.test_outside_links tests.test_docx_writer_package office.tests.test_redlining office.tests.test_validate_output office.tests.test_validate_package_structure tests.test_preview_guards tests.test_venv_bootstrap tests.test_errors_human tests.test_errors_stdout; do
+for mod in tests.test_office_anonymize tests.test_outside_links tests.test_docx_writer_package office.tests.test_redlining office.tests.test_validate_output office.tests.test_validate_package_structure tests.test_preview_guards tests.test_venv_bootstrap tests.test_errors_human tests.test_errors_stdout; do
     us_rc=0
     us_out=$("$PY" -m unittest "$mod" 2>&1) || us_rc=$?
     us_ran=$(echo "$us_out" | grep -oE 'Ran [0-9]+ tests?' | grep -oE '[0-9]+' | tail -1)

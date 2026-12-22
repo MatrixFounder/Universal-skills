@@ -1,6 +1,6 @@
 ---
 name: pptx
-description: Use when the user asks to create, edit, convert, preview, clean, or password-protect Microsoft PowerPoint .pptx presentations. Triggers include "markdown to pptx", "pptx to markdown", "slides from outline", "mermaid in slides", "pptx to pdf", "slide thumbnails", "drop orphan slides", "OCR slide images", "encrypt/decrypt pptx", and related presentation or OOXML round-trip tasks.
+description: Use when the user asks to create, edit, convert, preview, clean, anonymize, or password-protect Microsoft PowerPoint .pptx presentations. Triggers include "markdown to pptx", "pptx to markdown", "slides from outline", "mermaid in slides", "pptx to pdf", "slide thumbnails", "drop orphan slides", "OCR slide images", "encrypt/decrypt pptx", "remove names from pptx", and related presentation or OOXML round-trip tasks.
 tier: 2
 version: 1.0
 license: LicenseRef-Proprietary
@@ -40,6 +40,7 @@ removes that variance.
 - Render any `.pptx`/`.pptm`/`.pdf` (or peer-skill `.docx`/`.xlsx`/`.vsdx`) into a single PNG-grid preview via `preview.py` (LibreOffice + Poppler).
 - Emit failures as machine-readable JSON to stderr with `--json-errors` (uniform across all five office skills).
 - Set or remove a password on a `.pptx`/`.docx`/`.xlsx` (MS-OFB Agile, Office 2010+) via `office_passwd.py` — three modes: `--encrypt PASSWORD`, `--decrypt PASSWORD`, `--check` (exit 0 encrypted / 10 clean / 11 missing).
+- Find and replace what identifies people and organizations in an Office file via `office_anonymize.py`: metadata without a dictionary, names in the text by a JSON dictionary written for the task. Reports what is left and what only a person can check (pictures, macros, queries, embedded objects).
 
 ## 3. Execution Mode
 - **Mode**: `script-first`.
@@ -59,6 +60,7 @@ removes that variance.
   - `python3 scripts/office/validate.py INPUT.pptx [--json] [--strict]`
   - `python3 scripts/preview.py INPUT OUTPUT.jpg [--cols 3] [--dpi 110] [--gap 12] [--padding 24] [--label-font-size 14] [--max-pages 100] [--soffice-timeout 240] [--pdftoppm-timeout 60] [--json-errors]` — needs Poppler (`pdftoppm`, `pdfinfo`) for every input and LibreOffice for OOXML and Visio files. `--dpi` is 1..600; the first `--max-pages` pages are drawn. Before LibreOffice reads a package, every external link target is cut, hyperlinks included. Exit codes: `0` grid written, its path on stdout; `1` failure (`UnsafePackage` and `PreviewTooLarge` included); `2` usage; `3` a CFB container, or content that is not an OPC package, under an OOXML or Visio name; `6` `SelfOverwriteRefused` (OUTPUT names INPUT).
   - `python3 scripts/office_passwd.py INPUT [OUTPUT] (--encrypt PASSWORD | --decrypt PASSWORD | --check)` — pass `-` as PASSWORD to read it from stdin.
+  - `python3 scripts/office_anonymize.py check INPUT [--dictionary RULES.json] [--json-errors]` and `python3 scripts/office_anonymize.py apply INPUT OUTPUT [--dictionary RULES.json] [--json-errors]` — JSON report on stdout. Exit 0 nothing found, 10 findings are left, 12 only pictures, macros or objects to look at, 3 not inspected (encrypted, legacy or damaged), 5 a replacement would make the file invalid. A finding `dictionary?` is a word of the dictionary in a place that must be changed in Office. `--help` documents the dictionary.
   - All scripts above accept `--json-errors` to emit failures as a single line of JSON on stderr (`{v, error, code, type?, details?}`). The schema version `v` is currently `1`; argparse usage errors are routed through the same envelope (`type:"UsageError"`).
 - **Inputs**: positional paths; optional flags per command.
 - **Outputs**: single files at the named paths (`.pptx`, `.pdf`, `.jpg`); `office/unpack.py` produces a directory tree; validator prints a report.
@@ -69,6 +71,7 @@ removes that variance.
 ## 5. Safety Boundaries
 - **Allowed scope**: only paths named on the command line.
 - **Default exclusions**: do not fetch remote images unless the user explicitly pastes a URL; `md2pptx.js` assumes local paths relative to the input `.md`.
+- **Personal data**: the report of `office_anonymize.py` and its dictionary hold real names. Keep both out of git, logs and shared places. Exit 0 means that the rules found nothing, not that the file is anonymous.
 - **Destructive actions**: all three scripts overwrite their outputs without prompting — do not reuse an important file name as output.
 - **Optional artifacts**: `office/schemas/` is optional.
 
@@ -187,6 +190,8 @@ Convert to PDF:
 | Set password | `python3 scripts/office_passwd.py clean.pptx encrypted.pptx --encrypt PASSWORD` (use `-` to read from stdin) |
 | Remove password | `python3 scripts/office_passwd.py encrypted.pptx clean.pptx --decrypt PASSWORD` |
 | Detect password | `python3 scripts/office_passwd.py file.pptx --check` (exit 0 encrypted / 10 clean / 11 missing) |
+| Find personal data | `python3 scripts/office_anonymize.py check file.pptx [--dictionary names.json]` (exit 0 nothing found / 10 findings / 12 only parts to look at) |
+| Anonymize a copy | `python3 scripts/office_anonymize.py apply file.pptx clean.pptx --dictionary names.json` |
 | Machine-readable failures | append `--json-errors` to any of the above |
 
 ## 11. Examples (Few-Shot)
@@ -227,6 +232,7 @@ The script writes `deck.pdf` next to the source.
 - [scripts/pptx_clean.py](scripts/pptx_clean.py) — drops orphan slides / media / charts / themes via BFS over `.rels` graph (`--dry-run` previews).
 - [scripts/preview.py](scripts/preview.py) — universal `INPUT → PNG-grid` renderer for `.pptx`/`.pptm`/`.docx`/`.xlsx`/`.vsdx`/`.pdf`. Byte-identical across all five office skills (docx, xlsx, pptx, pdf, vsdx).
 - [scripts/office_passwd.py](scripts/office_passwd.py) — set / remove / detect password protection on `.pptx`/`.docx`/`.xlsx` via msoffcrypto-tool (MS-OFB Agile, Office 2010+). Byte-identical across the three OOXML skills (not pdf — pdf has its own AcroForm encryption). Pass `-` as the password to read it from stdin.
+- [scripts/office_anonymize.py](scripts/office_anonymize.py) — replace names by a dictionary and clear metadata in `.docx`/`.xlsx`/`.pptx` (macro and template variants included) and `.vsdx`. Standard library only, byte-identical across the three OOXML skills. Not for pdf. In the vsdx skill `anonymize_vsdx.py` does another job: it turns all text into placeholders for test fixtures.
 - [scripts/mermaid-config.json](scripts/mermaid-config.json) — bundled office-friendly mermaid config (Cyrillic-capable font stack, auto-applied unless overridden via `--mermaid-config`).
 - [scripts/_errors.py](scripts/_errors.py) — `--json-errors` envelope helper (schema `v=1`).
 - [scripts/_soffice.py](scripts/_soffice.py) — LibreOffice subprocess wrapper.

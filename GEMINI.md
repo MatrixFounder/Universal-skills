@@ -103,6 +103,9 @@ schemas/w3c/) plus `skills/docx/scripts/_soffice.py`.
 non-hyperlink relationships before LibreOffice draws a package, WI-037),
 `_venv_bootstrap.py`. `preview.py` also draws `.vsdx`/`.vsdm` and refuses a
 CFB container under an OOXML or Visio name with exit 3 in every copy.
+3-skill helpers (docx master → xlsx, pptx; `diff -q` each copy):
+`office_passwd.py`, `office_anonymize.py`. The anonymizer never holds a
+dictionary, a real name or a path of a particular project.
 docx → pptx only: `_zip_parts_only.js` (no ZIP folder entries, WI-038).
 
 Out of scope (docx-only, no replication): `skills/docx/scripts/docx_*.py`,

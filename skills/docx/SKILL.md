@@ -1,6 +1,6 @@
 ---
 name: docx
-description: Use when the user asks to create, edit, convert, validate, preview, or password-protect Microsoft Word .docx documents. Triggers include "markdown to docx", "docx to markdown", "fill Word template", "accept tracked changes", "validate docx", "preview docx as image", "encrypt/decrypt docx", and related .docx round-trip or template-fill tasks.
+description: Use when the user asks to create, edit, convert, validate, preview, anonymize, or password-protect Microsoft Word .docx documents. Triggers include "markdown to docx", "docx to markdown", "fill Word template", "accept tracked changes", "validate docx", "preview docx as image", "encrypt/decrypt docx", "remove names from docx", and related .docx round-trip or template-fill tasks.
 tier: 2
 version: 1.0
 license: LicenseRef-Proprietary
@@ -44,6 +44,7 @@ practical knowledge and make the common operations a single command.
 - Render any `.docx`/`.docm`/`.pdf` (or peer-skill `.xlsx`/`.pptx`/`.vsdx`) into a single PNG-grid preview via `preview.py` (LibreOffice + Poppler).
 - Emit failures as machine-readable JSON to stderr with `--json-errors` (uniform across all five office skills).
 - Set or remove a password on a `.docx`/`.xlsx`/`.pptx` (MS-OFB Agile, Office 2010+) via `office_passwd.py` — three modes: `--encrypt PASSWORD`, `--decrypt PASSWORD`, `--check` (exit 0 encrypted / 10 clean / 11 missing).
+- Find and replace what identifies people and organizations in an Office file via `office_anonymize.py`: metadata without a dictionary, names in the text by a JSON dictionary written for the task. Reports what is left and what only a person can check (pictures, macros, queries, embedded objects).
 - Insert a Word review comment anchored on a text substring via `docx_add_comment.py` — wires `<w:commentRangeStart>`/`<w:commentRangeEnd>`/`<w:commentReference>` markers, appends to `word/comments.xml`, and patches `[Content_Types].xml` + relationships. Supports threaded **replies** (`--parent N`) via `<w15:commentEx w15:paraIdParent=…>` in `commentsExtended.xml`; reply-to-reply chains are flattened to the conversation root to match Word's review-pane render. Multi-paragraph bodies via `\n` in `--comment` are split into separate `<w:p>` per ECMA-376 §17.13.4.2. Opt-in **library mode** (`--unpacked-dir DIR`) operates in-place on an already-unpacked tree (skips unpack/pack/encryption-check) — **not reentrant**: do not run two processes against the same tree concurrently, no file locking. Malformed OOXML side-parts surface as `MalformedOOXML` envelope (not a traceback). See [`references/add-comment-howto.md`](references/add-comment-howto.md) for verification steps and §6 troubleshooting for failure modes.
 - Merge N `.docx` files into one via `docx_merge.py` (VDD iter-2 real-world hardened). Appends body content + styles + numbering + media + relationships into the first input (base), with full reference relocation: image rIds renumbered, `r:embed`/`r:link`/`r:id` in body remapped, `<w:bookmarkStart/End w:id>` bumped past base's max, `<w:abstractNum>` / `<w:num>` shifted with `<w:numId w:val>` body refs rewritten, missing `Default Extension` entries pulled into `[Content_Types].xml`. Strips paragraph-level `<w:sectPr>` from extras (their header/footer references would dangle). Inserts new `<w:abstractNum>` BEFORE first `<w:num>` per ECMA-376 §17.9.20 schema-order. Honest scope (still not merged, warned when extras have content): footnotes / endnotes / headers / footers / comments.
 
@@ -66,6 +67,7 @@ practical knowledge and make the common operations a single command.
   - `python3 scripts/office/validate.py INPUT.docx [--strict] [--json] [--schemas-dir PATH] [--compare-to ORIGINAL.docx]`
   - `python3 scripts/preview.py INPUT OUTPUT.jpg [--cols 3] [--dpi 110] [--gap 12] [--padding 24] [--label-font-size 14] [--max-pages 100] [--soffice-timeout 240] [--pdftoppm-timeout 60] [--json-errors]` — needs Poppler (`pdftoppm`, `pdfinfo`) for every input and LibreOffice for OOXML and Visio files. `--dpi` is 1..600; the first `--max-pages` pages are drawn. Before LibreOffice reads a package, every external link target is cut, hyperlinks included. Exit codes: `0` grid written, its path on stdout; `1` failure (`UnsafePackage` and `PreviewTooLarge` included); `2` usage; `3` a CFB container, or content that is not an OPC package, under an OOXML or Visio name; `6` `SelfOverwriteRefused` (OUTPUT names INPUT).
   - `python3 scripts/office_passwd.py INPUT [OUTPUT] (--encrypt PASSWORD | --decrypt PASSWORD | --check)` — pass `-` as PASSWORD to read it from stdin.
+  - `python3 scripts/office_anonymize.py check INPUT [--dictionary RULES.json] [--json-errors]` and `python3 scripts/office_anonymize.py apply INPUT OUTPUT [--dictionary RULES.json] [--json-errors]` — JSON report on stdout. Exit 0 nothing found, 10 findings are left, 12 only pictures, macros or objects to look at, 3 not inspected (encrypted, legacy or damaged), 5 a replacement would make the file invalid. A finding `dictionary?` is a word of the dictionary in a place that must be changed in Office. `--help` documents the dictionary.
   - `python3 scripts/docx_add_comment.py INPUT.docx OUTPUT.docx --anchor-text TEXT --comment BODY [--author NAME] [--initials AB] [--date ISO] [--all]`
   - `python3 scripts/docx_add_comment.py INPUT.docx OUTPUT.docx --parent N --comment BODY [--author NAME]` — reply to comment N (inherits its anchor range; threads via `commentsExtended.xml`).
   - `python3 scripts/docx_add_comment.py --unpacked-dir DIR --anchor-text TEXT --comment BODY [...]` — library mode: edit an already-unpacked tree in-place (combine with `--parent` to add a reply over the same tree).
@@ -82,6 +84,7 @@ practical knowledge and make the common operations a single command.
 - **Allowed scope**: only the input/output paths named on the command line and, for Python scripts, modules under `scripts/`. Never modify files the user did not name.
 - **Read scope, `--obsidian` / `obsidian2md.js` only** (containment is compared on `realpath`, not on path strings — a directory symlink shipped inside a vault walks straight through a prefix check): resolving an Obsidian note additionally **reads** (never writes) files the command line did not name — attachments under the vault root, `<vault>/.obsidian/app.json`, and, under `--transclude`, sibling notes. The vault root is `--vault-root`, else the nearest ancestor of the note containing `.obsidian/`, else the note's directory. `.obsidian/`, `.git/`, `node_modules/` and `.trash/` are never walked, directory symlinks are never followed, and the index is built once per run. `attachmentFolderPath` is untrusted input that travels with a vault: an absolute value, or one resolving outside the vault, is refused with a warning. A note may still name an absolute path in its own link — the same capability plain Markdown `![](/abs/path.png)` already has, and it is not confined.
 - **Default exclusions**: never overwrite the input in place unless the same path is also passed as output; never fetch remote images silently; never install npm/pip packages globally.
+- **Personal data**: the report of `office_anonymize.py` and its dictionary hold real names. Keep both out of git, logs and shared places. Exit 0 means that the rules found nothing, not that the file is anonymous.
 - **Destructive actions**: `docx_accept_changes.py` rewrites the destination; always use a distinct output path unless the user explicitly asks for in-place replacement. `office/pack.py` overwrites the destination archive.
 - **Optional artifacts**: the `office/schemas/` directory is optional; `office/validate.py` runs structural checks without it and only warns about missing XSDs unless `--strict`.
 
@@ -152,6 +155,12 @@ rest are behavioural defaults with their rationale.
 3. `python3 scripts/office/pack.py work/ out.docx` repackages and reverses the smart-quote entities.
 4. `python3 scripts/office/validate.py out.docx` confirms basic structural sanity before shipping.
 
+### 7.8 Anonymizing a document
+1. `office_anonymize.py check INPUT` lists authors, metadata, addresses and probable names. Read the document too: the guesses know only common first names, and no rule knows the client, the projects or the products.
+2. Write a dictionary for this task: a JSON file outside the repository, or one that git ignores. Give each person and organization a pseudonym of its own, the same in all files. Put longer names first and add a rule for each inflected form, initials and address. The format is in `office_anonymize.py --help`.
+3. `office_anonymize.py apply INPUT OUTPUT --dictionary names.json`. Exit 10 means that OUTPUT is written but findings are left: extend the dictionary, or list a false alarm in `allow`, and repeat from INPUT.
+4. Look at the pictures, macros, queries and embedded objects counted in `look_at`, then tell the user what was replaced and what was only counted.
+
 ## 8. Workflows (Optional)
 
 Create a new document from Markdown:
@@ -219,6 +228,8 @@ Fill a template with JSON data:
 | Set password | `python3 scripts/office_passwd.py clean.docx encrypted.docx --encrypt PASSWORD` (use `-` to read from stdin) |
 | Remove password | `python3 scripts/office_passwd.py encrypted.docx clean.docx --decrypt PASSWORD` |
 | Detect password | `python3 scripts/office_passwd.py file.docx --check` (exit 0 encrypted / 10 clean / 11 missing) |
+| Find personal data | `python3 scripts/office_anonymize.py check file.docx [--dictionary names.json]` (exit 0 nothing found / 10 findings / 12 only parts to look at) |
+| Anonymize a copy | `python3 scripts/office_anonymize.py apply file.docx clean.docx --dictionary names.json` |
 | Surgical text replace (no round-trip) | `python3 scripts/docx_replace.py in.docx out.docx --anchor "phrase" --replace "new text"` |
 | Insert paragraph after anchor | `python3 scripts/docx_replace.py in.docx out.docx --anchor "phrase" --insert-after body.md` |
 | Delete paragraph at anchor | `python3 scripts/docx_replace.py in.docx out.docx --anchor "phrase" --delete-paragraph` |
@@ -279,6 +290,7 @@ On non-zero exit, surface the `Unresolved placeholders: …` stderr line to the 
 - [scripts/docx_accept_changes.py](scripts/docx_accept_changes.py) — LibreOffice-based tracked-change acceptor.
 - [scripts/preview.py](scripts/preview.py) — universal `INPUT → PNG-grid` renderer for `.docx`/`.docm`/`.xlsx`/`.pptx`/`.vsdx`/`.pdf`. Byte-identical across all five office skills (docx, xlsx, pptx, pdf, vsdx).
 - [scripts/office_passwd.py](scripts/office_passwd.py) — set / remove / detect password protection on `.docx`/`.xlsx`/`.pptx` via msoffcrypto-tool (MS-OFB Agile, Office 2010+). Byte-identical across the three OOXML skills (not pdf — pdf has its own AcroForm encryption). Pass `-` as the password to read it from stdin (avoids leaking via `ps`/shell history).
+- [scripts/office_anonymize.py](scripts/office_anonymize.py) — replace names by a dictionary and clear metadata in `.docx`/`.xlsx`/`.pptx` (macro and template variants included) and `.vsdx`. Standard library only, byte-identical across the three OOXML skills. Not for pdf. In the vsdx skill `anonymize_vsdx.py` does another job: it turns all text into placeholders for test fixtures.
 - [scripts/_errors.py](scripts/_errors.py) — `--json-errors` envelope helper used by every Python CLI. Schema-versioned (`v=1`); routes argparse usage errors through the same envelope as domain errors.
 - [scripts/_soffice.py](scripts/_soffice.py) — LibreOffice subprocess wrapper with sandbox-aware AF_UNIX shim auto-load.
 - [scripts/office/](scripts/office/) — OOXML unpack/pack/validate utilities; **byte-identically replicated** to `xlsx` and `pptx` skills (docx is master — see CLAUDE.md §2 for the protocol).

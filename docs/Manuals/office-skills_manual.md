@@ -14,7 +14,7 @@ replication rule), see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 | Skill | Primary use | Key scripts |
 |---|---|---|
-| **docx** | Create, edit, convert, validate `.docx` (Word) | `md2docx.js`, `docx2md.js`, `docx_fill_template.py`, `docx_accept_changes.py`, `office/validate.py` |
+| **docx** | Create, edit, convert, validate `.docx` (Word) | `md2docx.js`, `docx2md.js`, `docx_fill_template.py`, `docx_accept_changes.py`, `office/validate.py`, `office_anonymize.py` |
 | **xlsx** | CSV/JSON → styled `.xlsx`, recalc formulas, scan errors, **add charts** | `csv2xlsx.py`, `xlsx_recalc.py`, `xlsx_validate.py`, `xlsx_add_chart.py` |
 | **pptx** | Markdown → `.pptx`, thumbnails, PDF, **clean orphans**, **outline skeleton** | `md2pptx.js` (incl. `--via-marp`), `outline2pptx.js`, `pptx_to_pdf.py`, `pptx_thumbnails.py`, `pptx_clean.py` |
 | **pdf** | Markdown → PDF (with mermaid), merge, split, **fill AcroForms** | `md2pdf.py`, `pdf_merge.py`, `pdf_split.py`, `pdf_fill_form.py` |
@@ -1368,6 +1368,73 @@ sanity post-decrypt, wrong-password (exit 4 + output removed),
 state-mismatch encrypt-on-encrypted (exit 5), state-mismatch
 decrypt-on-clean (exit 5), stdin password input, and JSON envelope
 on wrong-password (`type:"InvalidPassword"`, `code:4`, `v:1`).
+
+### Anonymization (cross-9)
+
+The three OOXML skills ship a byte-identical
+`scripts/office_anonymize.py`. It finds and replaces what identifies
+people and organizations in `.docx`/`.xlsx`/`.pptx` (macro and template
+variants included) and `.vsdx`, embedded Office files included. It needs
+only the standard library. pdf is not supported.
+
+```bash
+# What identifies someone in the file?
+python3 skills/<skill>/scripts/office_anonymize.py check PLAN.docx
+
+# Clear metadata and replace names, writing a copy
+python3 skills/<skill>/scripts/office_anonymize.py apply PLAN.docx CLEAN.docx --dictionary names.json
+```
+
+**The dictionary is yours.** The skill has no built-in and no default
+dictionary. Without `--dictionary`, `apply` clears only metadata: authors,
+company, sensitivity labels, the people and the place in SharePoint,
+document and account IDs, printer names, logins in saved paths, the
+preview picture. Names in the text need a JSON file written for the task:
+
+```json
+{
+  "replace": [
+    {"find": "jane.roe@acme.com", "replace": "person1@example.com"},
+    {"find": "Jane Roe", "replace": "Person 1", "word": true},
+    {"find": "Acme", "replace": "Client A", "word": true}
+  ],
+  "allow": ["info@vendor.com"]
+}
+```
+
+Rules run in order, so put longer names first. Give each name its own
+pseudonym: two equal sheet names, styles or list items are refused. A name
+is also found when formatting divides it or the file writes it with
+escapes (`%20` in a link, `_x000a_` in Excel). A dictionary holds real
+names: keep it out of git (the script warns when git would pick it up).
+Use one dictionary for a set of files to give a person the same pseudonym
+in all of them. `--help` describes every key.
+
+| Code | Meaning |
+| :--- | :--- |
+| 0 | Nothing found |
+| 1 | Generic failure |
+| 2 | Usage error or an invalid dictionary |
+| 3 | Encrypted, legacy, binary or damaged file: not inspected |
+| 5 | A replacement would make the file invalid, for example a sheet name over 31 characters |
+| 6 | INPUT and OUTPUT are the same file |
+| 10 | Findings are left. After `apply` the copy exists but is not anonymous yet |
+| 11 | INPUT or the dictionary not found |
+| 12 | Nothing found, but the report counts pictures, macros, queries, embedded objects or signatures to look at |
+
+After the replacement a separate pass searches the whole file for words of
+the dictionary, the places that `apply` never touches included. What it
+finds is reported as `dictionary?`: the name of a macro, a namespace, a
+font, a number in a cell. Change it in Office, or list the value in
+`allow` when it is not a name.
+
+Limits. The guesses `name?` and `phone?` know common first names and
+international numbers only, so a clean report does not prove that a file is
+anonymous. Text in pictures, macros, Power Query and old embedded objects
+is counted, never changed. A digital signature becomes invalid when the
+file changes. One XML part may have up to 128 MB, the unpacked file up to
+1 GB, otherwise the file is not inspected (exit 3).
+The report on stdout holds the real values: do not log it.
 
 ---
 

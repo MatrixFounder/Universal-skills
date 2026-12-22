@@ -151,27 +151,35 @@ entries (WI-038) for `md2docx.js`/`html2docx.js` and `md2pptx.js`/
 
 ### Cross-skill scripts (3-skill replication, OOXML only)
 
-One helper file is byte-identical across the **three OOXML** office
-skills (`docx`, `xlsx`, `pptx`) but NOT pdf, because it operates on
+Two helper files are byte-identical across the **three OOXML** office
+skills (`docx`, `xlsx`, `pptx`) but NOT pdf, because they operate on
 the OOXML container format directly:
 
 - `office_passwd.py` — set/remove password protection on
   `.docx`/`.xlsx`/`.pptx` via `msoffcrypto-tool` (MS-OFB Agile,
   Office 2010+). Pdf has its own encryption mechanism (pypdf
   `PdfWriter.encrypt`) and does not use this script.
+- `office_anonymize.py` — replace names by a dictionary and clear
+  metadata. Standard library only. It never holds a dictionary, a real
+  name or a path of a particular project. `anonymize_vsdx.py` of the
+  vsdx skill is a separate tool for test fixtures.
 
-When you change `office_passwd.py`:
+When you change either of them:
 
 1. Edit only the docx copy.
 2. Replicate to xlsx and pptx:
    ```bash
-   cp skills/docx/scripts/office_passwd.py skills/xlsx/scripts/office_passwd.py
-   cp skills/docx/scripts/office_passwd.py skills/pptx/scripts/office_passwd.py
+   for s in xlsx pptx; do
+       cp skills/docx/scripts/office_passwd.py skills/$s/scripts/office_passwd.py
+       cp skills/docx/scripts/office_anonymize.py skills/$s/scripts/office_anonymize.py
+   done
    ```
 3. Verify byte-identity:
    ```bash
-   diff -q skills/docx/scripts/office_passwd.py skills/xlsx/scripts/office_passwd.py
-   diff -q skills/docx/scripts/office_passwd.py skills/pptx/scripts/office_passwd.py
+   for s in xlsx pptx; do
+       diff -q skills/docx/scripts/office_passwd.py skills/$s/scripts/office_passwd.py
+       diff -q skills/docx/scripts/office_anonymize.py skills/$s/scripts/office_anonymize.py
+   done
    ```
 4. Re-run E2E for the three OOXML skills + `validate_skill.py`.
 

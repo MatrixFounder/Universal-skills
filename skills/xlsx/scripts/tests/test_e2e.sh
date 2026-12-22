@@ -489,6 +489,16 @@ else
     echo "$recalc_out" | tail -40
 fi
 
+# Anonymization of workbooks (cross-9). A zero-test run is a failure.
+anon_rc=0
+anon_out=$("$PY" -m unittest tests.test_office_anonymize 2>&1) || anon_rc=$?
+if [ "$anon_rc" -eq 0 ] && echo "$anon_out" | grep -qE "^Ran [1-9]"; then
+    ok "office_anonymize unit tests pass"
+else
+    nok "office_anonymize unit tests" "rc=$anon_rc"
+    echo "$anon_out" | tail -25
+fi
+
 # --- cross-7: real password-protect (set/remove via msoffcrypto-tool) -----
 echo "cross-7 password-protect:"
 

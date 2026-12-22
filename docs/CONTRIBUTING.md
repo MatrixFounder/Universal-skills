@@ -153,7 +153,8 @@ docx is the master for these too; copy and `diff -q` every copy:
       done
   done
   ```
-- 3 OOXML skills (docx → xlsx, pptx): `office_passwd.py`.
+- 3 OOXML skills (docx → xlsx, pptx): `office_passwd.py`,
+  `office_anonymize.py`.
 - docx → pptx: `_zip_parts_only.js` (no ZIP folder entries, WI-038).
 
 ### What does NOT trigger replication

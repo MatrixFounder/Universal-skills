@@ -175,7 +175,7 @@ tests green, `validate_skill` exit 0 at merge time).
 
 | Chunk | Subsystem · backlog id | Primary entry-points | Scope | Lines |
 |---|---|---|---|---|
-| [010](architectures/architecture-010-office-shared-core.md) | **office/ shared core** | `office/{unpack,pack,validate}.py`, `_soffice.py`, `office_passwd.py`, `preview.py`, `_errors.py`, `_venv_bootstrap.py` | OOXML container lifecycle, validators registry, LibreOffice shim, encryption/macro detection, **replication topology + `diff -q` gate** | 401 |
+| [010](architectures/architecture-010-office-shared-core.md) | **office/ shared core** | `office/{unpack,pack,validate}.py`, `_soffice.py`, `office_passwd.py`, `office_anonymize.py`, `preview.py`, `_errors.py`, `_venv_bootstrap.py` | OOXML container lifecycle, validators registry, LibreOffice shim, encryption/macro detection, **replication topology + `diff -q` gate** | 401 |
 | [011](architectures/architecture-011-docx-skill.md) | **docx** skill · `docx-*` (TASK 006/008/019/030/031) | `md2docx.js` + `_math_lib.js`, `obsidian2md.js` + `_obsidian_lib.js`, `docx2md.js`, `html2docx.js`, `docx_{replace,add_comment,fill_template,accept_changes,merge}.py` | docx as OOXML **master**; full capability set + TASK 019 hardening + TASK 030 Obsidian input + TASK 031 math (OMML); cross-refs arch-006 & arch-010; §8 = TASK 030 Obsidian input, §9 = TASK 031 math support | 763 |
 | [012](architectures/architecture-012-pdf-skill.md) | **pdf** skill · `pdf-*` (TASK 013/014/018) | `md2pdf.py`, `html2pdf.py`+`html2pdf_lib/`, `pdf_{extract,ocr,merge,split,fill_form,watermark}.py` | all 8 PDF CLIs; base/chrome/OCR optional-dep tiers; `web_clean` master for html | 353 |
 | [013](architectures/architecture-013-pptx-skill.md) | **pptx** skill · `pptx-*` (TASK 020/021) | `md2pptx.js`, `outline2pptx.js`, `pptx2md.py`+`pptx2md/`, `pptx_{clean,thumbnails,to_pdf}.py` | Markdown↔PPTX round-trip, pptx2md document-model pipeline (+OCR/denoise), SmartArt honest-scope | 510 |
@@ -213,7 +213,7 @@ summary:
 | `_soffice.py` | docx | xlsx, pptx | 3-skill OOXML |
 | `preview.py`, `_outside_links.py` | docx | xlsx, pptx, pdf, **vsdx** | 5-skill |
 | `_errors.py`, `_venv_bootstrap.py` | docx | xlsx, pptx, pdf, **vsdx**, **html** | 6-skill |
-| `office_passwd.py` | docx | xlsx, pptx | 3-skill OOXML |
+| `office_passwd.py`, `office_anonymize.py` | docx | xlsx, pptx | 3-skill OOXML |
 | `html2md_core.js` (turndown core) | **docx** | html | 2-master exception |
 | `web_clean/` (`archives`/`reader_mode`/`preprocess`/`dom_utils`/`normalize_css`) | **pdf** | html | 2-master exception |
 
